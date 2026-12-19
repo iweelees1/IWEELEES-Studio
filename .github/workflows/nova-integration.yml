@@ -5,6 +5,7 @@ on:
     branches: [main]
     paths:
       - 'tests/nova_windows.py'
+      - '.github/workflows/nova-integration.yml'
 
 permissions:
   contents: read
@@ -26,6 +27,7 @@ jobs:
           python-version: '3.12'
           architecture: x64
       - name: Install Studio test dependencies
-        run: python -I -m pip install --only-binary=:all: -r studio-alpha/requirements.txt
+        run: |
+          python -I -m pip install --only-binary=:all: -r studio-alpha/requirements.txt
       - name: Verify a synthetic 0.1.0 database and generate using a local model
         run: python -I -X utf8 -u tests/nova_windows.py
