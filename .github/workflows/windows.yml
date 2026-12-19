@@ -1,0 +1,50 @@
+name: IWEELEES Studio Windows
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - 'studio-alpha/**'
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Test and package Windows x64
+    runs-on: windows-2022
+    timeout-minutes: 25
+    env:
+      PYTHONUTF8: "1"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.12'
+          architecture: x64
+      - name: Run offline unit tests
+        run: python -I -X utf8 -m unittest discover -s studio-alpha -p "test_*.py" -v
+      - name: Test the UI, build the installer and test it again
+        run: python -I -X utf8 studio-alpha/IWEELEES_Studio.py --ci
+      - name: Record version and verify output
+        shell: pwsh
+        run: |
+          $file = Get-Item -LiteralPath 'studio-alpha/IWEELEES_STUDIO_Setup.exe' -ErrorAction Stop
+          if ($file.Length -lt 1MB) { throw 'Unexpected installer size' }
+          $src = Get-Content -LiteralPath 'studio-alpha/IWEELEES_Studio.py' -Raw -Encoding utf8
+          if ($src -notmatch '(?m)^VERSION = "([0-9]+\.[0-9]+\.[0-9]+)"') { throw 'Missing version' }
+          "STUDIO_VERSION=$($Matches[1])" >> $env:GITHUB_ENV
+          $sum = (Get-FileHash -LiteralPath $file.FullName -Algorithm SHA256).Hash.ToLowerInvariant()
+          "$sum  $($file.Name)" | Set-Content -LiteralPath 'studio-alpha/SHA256.txt' -Encoding ascii
+          "Windows x64 · $($file.Length) bytes · SHA-256 $sum" >> $env:GITHUB_STEP_SUMMARY
+          Write-Output $sum
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: IWEELEES-Studio-${{ env.STUDIO_VERSION }}-Windows-x64
+          path: |
+            studio-alpha/IWEELEES_STUDIO_Setup.exe
+            studio-alpha/SHA256.txt
+          if-no-files-found: error
+          compression-level: 0
