@@ -1,0 +1,31 @@
+name: Nova with real Ollama on Windows
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - 'tests/nova_windows.py'
+
+permissions:
+  contents: read
+
+jobs:
+  live:
+    name: Check upgrade and a real CPU response on a disposable runner
+    runs-on: windows-2022
+    timeout-minutes: 17
+    env:
+      QT_QPA_PLATFORM: offscreen
+      OLLAMA_NO_CLOUD: '1'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.12'
+          architecture: x64
+      - name: Install Studio test dependencies
+        run: python -I -m pip install --only-binary=:all: -r studio-alpha/requirements.txt
+      - name: Verify a synthetic 0.1.0 database and generate using a local model
+        run: python -I -X utf8 -u tests/nova_windows.py
