@@ -1,16 +1,14 @@
 """IWEELEES desktop visual language. All artwork and controls render locally in Qt."""
 from __future__ import annotations
 
-import math
 import struct
 from pathlib import Path
 
 from PySide6.QtCore import Qt, QSize, QRectF, QPointF, QByteArray, QBuffer, QIODevice
-from PySide6.QtGui import (QColor, QFontMetrics, QIcon, QImage, QLinearGradient, QPainter,
+from PySide6.QtGui import (QColor, QIcon, QLinearGradient, QPainter,
     QPainterPath, QPen, QPixmap, QRadialGradient)
 from PySide6.QtSvg import QSvgRenderer
-from PySide6.QtWidgets import (QApplication, QFrame, QHBoxLayout, QLabel, QPushButton,
-    QSizePolicy, QSlider, QStyle, QStyleOptionSlider, QVBoxLayout)
+from PySide6.QtWidgets import QFrame, QLabel, QSizePolicy, QSlider, QStyle, QStyleOptionSlider
 
 # Primary, bright edge, on-dark text, selected surface, deep shadow, secondary light.
 THEMES = {
@@ -47,7 +45,7 @@ QPushButton#main, QPushButton#play {background:qlineargradient(x1:0,y1:0,x2:1,y2
     border:1px solid @edge;color:#fff;font-weight:600;}
 QPushButton#main:hover, QPushButton#play:hover {background:@base;border-color:@light;}
 QPushButton#main:pressed, QPushButton#play:pressed {background:@deep;}
-QPushButton#play {border-radius:20px;padding:0;}
+QPushButton#play {border-radius:19px;padding:0;}
 QPushButton#flat,QPushButton#ghost {background:transparent;border-color:transparent;color:#c1bfd2;}
 QPushButton#flat {padding:4px 7px;text-align:left;}
 QPushButton#flat:hover,QPushButton#ghost:hover {background:#23232e;color:white;border-color:#33333f;}
@@ -78,8 +76,10 @@ QTableWidget::item {border-bottom:1px solid #23232e;}
 QTableWidget::item:hover,QListWidget::item:hover {background:#262634;color:white;}
 QTableWidget::item:selected,QListWidget::item:selected {background:@soft;color:#fff;}
 QHeaderView {background:transparent;}
+QPushButton::menu-indicator {subcontrol-position:right center;right:4px;}
+QPushButton#menu {padding-right:24px;}
 QHeaderView::section {background:#1d1d28;color:#b7b5c7;font:600 9pt "Segoe UI";text-align:left;padding:9px;border:0;}
-QSlider {min-height:20px;}
+QSlider {background:transparent;border:none;min-height:20px;}
 QSlider::groove:horizontal {background:#3d3c50;height:4px;border-radius:2px;}
 QSlider::sub-page:horizontal {background:@edge;border-radius:2px;}
 QSlider::handle:horizontal {width:12px;margin:-4px 0;border-radius:6px;background:#f4f3ff;}
@@ -99,7 +99,7 @@ QToolTip {background:#272735;color:#f4f3fa;padding:6px;border:1px solid #585872;
 QPushButton:focus,QPushButton#nav:focus,QPushButton#ghost:focus,QPushButton#flat:focus,QPushButton#main:focus,
 QPushButton#link:focus,QPushButton#play:focus,QTableWidget:focus,QListWidget:focus,QPlainTextEdit:focus,QLineEdit:focus,
 QLineEdit#search:focus,QAbstractSpinBox:focus,QComboBox:focus {border:1px solid @light;}
-QSlider:focus::handle:horizontal {background:@light;border:1px solid white;}
+QSlider::handle:horizontal:focus {background:@light;}
 QCheckBox:focus {color:@light;}
 """
 

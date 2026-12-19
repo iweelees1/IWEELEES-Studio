@@ -760,7 +760,7 @@ class Studio(QMainWindow):
         self.archive.setCheckable(True)
         self.count=label("0","count")
         self.project_heading=label("Проекты","h2")
-        imports=button("Импорт",lambda:None,"","import")
+        imports=button("Импорт",lambda:None,"menu","import")
         menu=QMenu(imports)
         for sym,title,fn in (("track","Файл FL Studio (.flp)",self.attach_new),
                              ("folder","Папка проектов FL Studio",self.scan),
@@ -785,7 +785,7 @@ class Studio(QMainWindow):
         empty.addStretch()
         v.addWidget(self.nothing,1)
         self.welcome,first=panel(13,22)
-        first.addWidget(label("Быстрый старт","h2"))
+        first.addWidget(label("Быстрый старт","h2"),0,Qt.AlignmentFlag.AlignTop)
         for title,desc,sym,command,fn in (
             ("Папка FL Studio","Добавь проекты с диска за один раз.","folder","Выбрать папку",self.scan),
             ("Список песен","Создай проекты по названиям, по одному в строке.","list","Вставить список",self.seed),
@@ -798,7 +798,8 @@ class Studio(QMainWindow):
             desc_box.addWidget(label(desc,"muted",True))
             action=button(command,fn)
             action.setMinimumWidth(162)
-            first.addLayout(uirow(pic,desc_box,None,action),1)
+            first.addLayout(uirow(pic,desc_box,None,action))
+        first.addStretch()
         v.addWidget(self.welcome,1)
         self.project_footer=QWidget()
         self.project_hint=label("Enter или двойной щелчок открывает проект","muted")
@@ -1576,22 +1577,46 @@ class Studio(QMainWindow):
         self.typography.setChecked(True)
         self.typography.toggled.connect(self.preview_cover)
         self.tint.currentIndexChanged.connect(self.preview_cover)
+        card,frame=panel(16,18)
         layout=QVBoxLayout()
+        layout.setSpacing(10)
+        layout.addLayout(uirow(label("Источник","h2"),None,button("Моё фото",self.set_photo,"","art"),
+                               button("Новый фон",self.art_next)))
         layout.addWidget(self.photo_name)
-        layout.addLayout(uirow(button("Моё фото",self.set_photo),button("Новый фон",self.art_next)))
-        layout.addWidget(self.tint)
-        for name,s in [("Масштаб фото",self.zoom),("По горизонтали",self.panx),("По вертикали",self.pany),("Оттенок фото",self.shade)]:
-            layout.addWidget(label(name,"muted"))
+        layout.addLayout(field_box("Палитра",self.tint))
+        self.photo_controls=[]
+        for name,s in [("Масштаб",self.zoom),("По горизонтали",self.panx),("По вертикали",self.pany),("Оттенок",self.shade)]:
+            title=label(name,"field")
+            value=label(str(s.value())+" %","hint")
+            layout.addLayout(uirow(title,None,value))
             layout.addWidget(s)
+            s.setAccessibleName(name)
+            s.valueChanged.connect(lambda n,d=value:d.setText(str(n)+" %"))
             s.valueChanged.connect(self.preview_cover)
-        layout.addWidget(self.typography)
-        v.addLayout(uirow(self.art,layout))
+            self.photo_controls.extend((title,s,value))
+        self.reset_photo=button("Сбросить кадр",self.reset_frame,"flat")
+        layout.addLayout(uirow(self.typography,None,self.reset_photo))
+        preview=QVBoxLayout()
+        preview.addStretch()
+        preview.addWidget(self.art,0,Qt.AlignmentFlag.AlignHCenter)
+        preview.addWidget(label("JPEG    /    3000 × 3000","muted"),0,Qt.AlignmentFlag.AlignHCenter)
+        preview.addStretch()
+        editor=uirow(preview,layout)
+        editor.setSpacing(24)
+        frame.addLayout(editor)
+        v.addWidget(card)
         self.active_art=label("","muted",True)
         v.addWidget(self.active_art)
-        v.addLayout(uirow(button("Открыть папку обложек",self.cover_folder),None,
-                          button("Сохранить в проект  ·  3000 × 3000",self.export_cover,"main")))
-        v.addWidget(label("Каждое сохранение создаёт новый JPEG. При смене проекта настройки кадра сбрасываются.","muted",True))
+        v.addLayout(uirow(button("Папка обложек",self.cover_folder,"","folder"),None,
+                          button("К сниппету",lambda:self.goto(4),"","video"),
+                          button("Сохранить в проект",self.export_cover,"main","save")))
+        v.addWidget(label("Каждое сохранение создаёт отдельный JPEG. В сниппет попадёт последняя сохранённая обложка.","muted",True))
         v.addStretch()
+
+    def reset_frame(self):
+        for s,value in ((self.zoom,100),(self.panx,0),(self.pany,0),(self.shade,22)):
+            s.setValue(value)
+
     def cover_folder(self):
         folder=self.s.home/"Covers"
         folder.mkdir(exist_ok=True)
@@ -1618,6 +1643,8 @@ class Studio(QMainWindow):
     def preview_cover(self,*args):
         if self.loading or not self.tid:
             return
+        for widget in (*self.photo_controls,self.reset_photo):
+            widget.setEnabled(self.photo is not None)
         self.art.setPixmap(QPixmap.fromImage(self.render_art(330)))
         current=self.song()["cover"]
         self.active_art.setText("В проекте  ·  "+Path(current).name if current else "В проекте ещё нет сохранённой обложки.")
@@ -1633,7 +1660,7 @@ class Studio(QMainWindow):
     def video_ui(self,v):
         self.clip_art=label("")
         self.clip_art.setFixedSize(180,320)
-        self.clip_art.setStyleSheet("background:#101018;border:1px solid #49405f;")
+        self.clip_art.setStyleSheet("background:#0b0b11;border:1px solid #393847;border-radius:12px;")
         self.clip_art.setAlignment(Qt.AlignmentFlag.AlignCenter)
         self.track_audio=QComboBox()
         self.track_audio.setSizeAdjustPolicy(QComboBox.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon)
@@ -1642,21 +1669,49 @@ class Studio(QMainWindow):
         self.length=QSpinBox()
         self.length.setRange(1,90)
         self.length.setValue(15)
-        self.make_btn=button("Экспорт MP4",self.render_video,"main")
+        self.make_btn=button("Экспорт MP4",self.render_video,"main","video")
+        self.track_audio.currentIndexChanged.connect(self.clip_state)
+        self.offset.setSuffix(" сек.")
+        self.length.setSuffix(" сек.")
         f=QFormLayout()
+        f.setSpacing(12)
+        f.setFieldGrowthPolicy(QFormLayout.FieldGrowthPolicy.AllNonFixedFieldsGrow)
         f.addRow("Аудиоверсия",self.track_audio)
-        f.addRow("Старт, сек.",self.offset)
-        f.addRow("Длина, сек.",self.length)
+        f.addRow("Начало",self.offset)
+        f.addRow("Длительность",self.length)
+        card,frame=panel(16,22)
         opts=QVBoxLayout()
+        opts.setSpacing(14)
+        opts.addStretch()
         opts.addWidget(label("Вертикальное видео   /   9:16","h2"))
-        opts.addWidget(label("Сохранённая обложка и фрагмент записи. Длительность ограничена остатком аудио.","muted",True))
+        opts.addWidget(label("1080 × 1920    ·    H.264    ·    AAC","muted"))
         opts.addLayout(f)
-        opts.addLayout(uirow(button("Обложка",lambda:self.goto(3)),button("Аудио",self.add_audio),self.make_btn))
-        v.addLayout(uirow(self.clip_art,opts))
-        self.video_status=label("1080 × 1920  ·  H.264  ·  AAC","hint",True)
+        self.clip_info=label("","hint",True)
+        opts.addWidget(self.clip_info)
+        opts.addLayout(uirow(button("Обложка",lambda:self.goto(3),"","art"),button("Добавить аудио",self.add_audio,"","audio"),None,self.make_btn))
+        opts.addStretch()
+        row=uirow(self.clip_art,opts)
+        row.setSpacing(24)
+        frame.addLayout(row)
+        v.addWidget(card)
+        self.video_status=label("","sub",True)
         v.addWidget(self.video_status)
-        v.addWidget(button("Запланировать пост",lambda:self.goto(5)))
+        v.addLayout(uirow(None,button("Запланировать пост",lambda:self.goto(5),"","plan")))
         v.addStretch()
+
+    def clip_state(self,*args):
+        if not self.tid:
+            return
+        missing=[]
+        if not Path(self.song()["cover"]).is_file():
+            missing.append("сохрани обложку")
+        if not Path(self.track_audio.currentData() or "").is_file():
+            missing.append("добавь аудио")
+        self.clip_info.setText("Для экспорта "+ " и ".join(missing)+"." if missing else
+                               "Длина ролика ограничена оставшейся частью аудио.")
+        busy=self.video and self.video.state()!=QProcess.ProcessState.NotRunning
+        self.make_btn.setEnabled(not missing and not busy)
+
     def refresh_clip(self):
         self.track_audio.clear()
         for r in self.s.rows("SELECT * FROM audio WHERE tid=? ORDER BY id DESC",self.tid):
@@ -1666,6 +1721,7 @@ class Studio(QMainWindow):
             self.clip_art.setPixmap(QPixmap(cov).scaledToWidth(178,Qt.TransformationMode.SmoothTransformation))
         else:
             self.clip_art.setText("Нужна обложка")
+        self.clip_state()
     def render_video(self):
         if self.video and self.video.state()!=QProcess.ProcessState.NotRunning:
             return
@@ -1788,14 +1844,24 @@ class Studio(QMainWindow):
             self.refresh_plan()
 
     def report_ui(self,v):
-        v.addLayout(uirow(button("Открыть кабинет",lambda:QDesktopServices.openUrl(QUrl("https://freshtunes.ru/ft/account/login"))),
-                          button("BandLink",lambda:self.goto(7)),None,button("Шаблон",self.csv_template),button("Импорт CSV",self.csv_file,"main")))
+        card,top=panel()
+        top.addLayout(uirow(button("Кабинет FreshTunes",self.fresh_url,"link","external","Открыть кабинет в браузере"),
+                            button("BandLink",lambda:self.goto(7),"","link"),None,
+                            button("Шаблон CSV",self.csv_template,"","import"),button("Импорт CSV",self.csv_file,"main","plus")))
+        v.addWidget(card)
         v.addWidget(label("Учёт по локальным отчётам. Валюты считаются отдельно. Синхронизации с аккаунтом нет.","muted",True))
         self.total=label("","h2",True)
         v.addWidget(self.total)
         self.report=table(["Период","Трек","Площадка","Прослушивания","Роялти"])
         v.addWidget(self.report,1)
-        v.addLayout(uirow(button("Отменить выбранный импорт",self.rollback_import),None))
+        self.rollback_button=button("Отменить выбранный импорт",self.rollback_import,"ghost")
+        self.rollback_button.setEnabled(False)
+        self.report.itemSelectionChanged.connect(lambda:self.rollback_button.setEnabled(bool(self.report.selectedItems())))
+        v.addLayout(uirow(self.rollback_button,None))
+    def fresh_url(self):
+        if not QDesktopServices.openUrl(QUrl("https://freshtunes.ru/ft/account/login")):
+            warn(self,"Не удалось открыть браузер. Адрес кабинета https://freshtunes.ru/ft/account/login")
+
     def csv_template(self):
         p,_=QFileDialog.getSaveFileName(self,"Пустой шаблон","royalties.csv","CSV (*.csv)")
         if p:

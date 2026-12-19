@@ -100,7 +100,8 @@ def exercise(home):
     win.goto(9)
     win.palette_choice.setCurrentText("Мята")
     assert s.get("accent")=="Мята"
-    preview(win,"options")
+    win.goto(3)
+    preview(win,"cover")
     logo=home/"test.png"
     assert studio.ui.sleeve(1).save(str(logo),"PNG")
     original=logo.read_bytes()
@@ -120,8 +121,12 @@ def exercise(home):
     assert win.save()
     win.export_cover()
     inspect(win,920,620)
+    win.goto(1)
+    preview(win,"narrow",920)
     inspect(win,1100,720)
     inspect(win,1440,900)
+    win.goto(0)
+    preview(win,"art",1130)
     inspect(win,1920,1080)
     win.close()
     s.db.close()
@@ -135,7 +140,9 @@ def exercise(home):
 
 
 if __name__=="__main__":
-    app=QApplication([])
+    app=QApplication(["Studio", "-platform", "windows"])
+    from PySide6.QtGui import QFontDatabase
+    assert "Segoe UI" in QFontDatabase.families()
     app.setStyle("Fusion")
     app.setStyleSheet(studio.STYLE)
     sys.excepthook=studio.error_window
