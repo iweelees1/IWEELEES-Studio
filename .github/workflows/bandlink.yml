@@ -1,0 +1,33 @@
+name: BandLink on Windows
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - 'studio-alpha/bandlink_*.py'
+      - 'tests/bandlink_windows.py'
+      - '.github/workflows/bandlink.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Upgrade and scan QR codes
+    runs-on: windows-2022
+    timeout-minutes: 8
+    env:
+      PYTHONUTF8: "1"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.12'
+          architecture: x64
+      - name: Install Studio and test-only image decoder
+        run: |
+          python -I -m pip install --only-binary=:all: -r studio-alpha/requirements.txt zxing-cpp==2.3.0 "pillow>=12,<14"
+      - name: Check the upgrade and decode the QR codes
+        run: python -I -X utf8 -u tests/bandlink_windows.py
