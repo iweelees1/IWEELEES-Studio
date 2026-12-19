@@ -1,0 +1,75 @@
+name: Publish verified Studio 0.3.0 installer
+on:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/publish-v0.3.0.yml'
+
+permissions:
+  actions: read
+  contents: write
+
+concurrency: publish-studio-0-3-0
+
+jobs:
+  publish:
+    if: github.repository == 'iweelees1/IWEELEES-Studio'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    env:
+      TAG: v0.3.0
+      SOURCE_SHA: '58e5fa4821e10c400241002682ef8c6ecd94ee3e'
+      ARCHIVE: IWEELEES-Studio-0.3.0-Windows-x64.zip
+      INSTALLER: IWEELEES_STUDIO_Setup.exe
+    steps:
+      - name: Retrieve the original artifact and check both digests
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          curl --fail --silent --show-error --location --retry 3 --proto '=https' \
+            -H "Authorization: Bearer $GH_TOKEN" \
+            "https://api.github.com/repos/$GITHUB_REPOSITORY/actions/artifacts/17326037757/zip" -o "$ARCHIVE"
+          printf '%s  %s\n' '46ae2ebaf49ba5dee70b14cbcfb5eaed0536de24b80d193a88a0887e69920675' "$ARCHIVE" > SHA256SUMS.txt
+          sha256sum --check SHA256SUMS.txt
+          unzip -tq "$ARCHIVE"
+          unzip -p "$ARCHIVE" "$INSTALLER" > "$INSTALLER"
+          printf '%s  %s\n' 'c73491a602dc389cf1fc2db5d3103c52dcef4a4a005aa305ca1abb79a7d9393c' "$INSTALLER" >> SHA256SUMS.txt
+          sha256sum --check SHA256SUMS.txt
+      - name: Publish the checked Windows installer and its original ZIP
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            echo "The release already exists. No assets were changed."
+            exit 0
+          fi
+          cat > notes.md <<'NOTES'
+          **[Скачать установщик для Windows x64](https://github.com/iweelees1/IWEELEES-Studio/releases/download/v0.3.0/IWEELEES_STUDIO_Setup.exe)** · [Скачать ZIP](https://github.com/iweelees1/IWEELEES-Studio/releases/download/v0.3.0/IWEELEES-Studio-0.3.0-Windows-x64.zip)
+
+          Перед обновлением с 0.1.0 или 0.2.0 создай резервную копию в настройках и закрой студию. Запусти IWEELEES_STUDIO_Setup.exe и нажми «Установить». Сборка без цифровой подписи. Контрольные суммы находятся в SHA256SUMS.txt.
+
+          В новом разделе **BandLink** можно связать трек со страницей релиза или пресейва, сохранить UPC, указать ссылки кампаний, создать QR-код и подготовить анонс для Telegram, VK, YouTube Shorts и Instagram Reels. Доступен импорт статистики из CSV.
+
+          Открой проект и выбери **BandLink → Привязать страницу**. Вставь публичную ссылку для слушателей. Создание страницы и вход в аккаунт выполняются в [кабинете BandLink](https://band.link/manage/bandlinks). Публикация постов вручную.
+
+          [Проверенная сборка для Windows](https://github.com/iweelees1/IWEELEES-Studio/actions/runs/50528714867)
+          NOTES
+          gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --target "$SOURCE_SHA" \
+            --prerelease --title 'IWEELEES Studio 0.3.0 · Windows x64' --notes-file notes.md \
+            "$INSTALLER" "$ARCHIVE" SHA256SUMS.txt
+      - name: Verify both public downloads without credentials
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir verify
+          cd verify
+          for file in "$INSTALLER" "$ARCHIVE" SHA256SUMS.txt; do
+            curl -q --fail --silent --show-error --location --retry 5 --retry-all-errors --retry-delay 4 \
+              --proto '=https' "https://github.com/$GITHUB_REPOSITORY/releases/download/$TAG/$file" -o "$file"
+          done
+          cmp ../SHA256SUMS.txt SHA256SUMS.txt
+          sha256sum --check ../SHA256SUMS.txt
