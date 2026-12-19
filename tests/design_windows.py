@@ -48,6 +48,10 @@ def inspect(win, width, height):
             if b.isVisible() and b.text() and b.width()+4<b.fontMetrics().horizontalAdvance(b.text().replace("&&","&")):
                 print("layout clipped button",width,i,b.text()[:35],b.width())
     print("size",width,height,"actual",win.width(),win.height(),"scrolling",problems)
+    assert (width,height)==(win.width(),win.height())
+    assert not any(x for _,x,y in problems), problems
+    if width>=1440:
+        assert not problems, problems
 
 
 def exercise(home):
@@ -63,10 +67,12 @@ def exercise(home):
         s.put("UPDATE track SET stage=?,bpm=?,ton=?,genre=? WHERE id=?",key%5+1,112+key*4,"F#m","Alternative",key)
     win.load_track(key)
     s.put("INSERT INTO event(tid,due,channel,body) VALUES(?,?,?,?)",key,"2027-02-06 18:30","VK","Анонс трека")
-    s.put("UPDATE track SET pub=? WHERE id=?", "2027-02-12",key)
+    win.pub.setText("2027-02-12")
     win.lyrics.setPlainText("Куплет 1\n\nГород гасит фонари,\nТихий свет в окне напротив.")
     win.notes.setPlainText("Проверить баланс вокала и бита.\nЗаписать второй дубль припева.")
     assert win.save()
+    for i in range(1,4):
+        s.put("INSERT INTO audio(tid,path) VALUES(?,?)",key,"demo-"+str(i)+".wav")
     win.goto(0)
     settle()
     assert win.library.rowCount()==5
@@ -160,6 +166,13 @@ def exercise(home):
     assert s.one("PRAGMA integrity_check")[0]=="ok"
     win.close()
     s.db.close()
+    installer=studio.Installer()
+    installer.setAttribute(Qt.WidgetAttribute.WA_DontShowOnScreen,True)
+    installer.show()
+    installer.short.click()
+    assert not installer.short.isChecked()
+    preview(installer,"setup",570)
+    installer.close()
     print("Windows UI checks passed")
 
 

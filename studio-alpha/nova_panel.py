@@ -7,7 +7,7 @@ import sqlite3
 from PySide6.QtCore import QByteArray, QObject, Qt, QTimer, QUrl, Signal
 from PySide6.QtGui import QDesktopServices, QKeySequence, QShortcut, QTextCursor
 from PySide6.QtNetwork import QNetworkAccessManager, QNetworkProxy, QNetworkReply, QNetworkRequest
-from PySide6.QtWidgets import (QApplication, QCheckBox, QComboBox, QFrame, QHBoxLayout,
+from PySide6.QtWidgets import (QApplication, QComboBox, QFrame, QHBoxLayout,
     QLabel, QMessageBox, QPlainTextEdit, QProgressBar, QPushButton, QVBoxLayout, QWidget)
 
 import studio_ui as ui
@@ -167,8 +167,11 @@ class NovaPanel(QWidget):
 
         box = QFrame()
         box.setObjectName("panel")
-        head = QVBoxLayout(box)
-        head.setContentsMargins(16, 12, 16, 12)
+        shell = QHBoxLayout(box)
+        shell.setContentsMargins(12, 12, 16, 12)
+        shell.addWidget(ui.nova_orb())
+        head = QVBoxLayout()
+        shell.addLayout(head, 1)
         self.status = note("Локальный помощник", "hint")
         self.status.setMinimumWidth(160)
         self.detail = note("Для диалога нужны Ollama и локальная модель. Разбор текста доступен сразу.")
@@ -214,9 +217,9 @@ class NovaPanel(QWidget):
         self.ask.setMaximumHeight(105)
         layout.addWidget(self.ask)
 
-        self.attach = QCheckBox("Приложить текст и данные трека")
+        self.attach = ui.Check("Приложить текст и данные трека")
         self.attach.setToolTip("Название, жанр, BPM, тональность и текст. Заметки, файлы и пути не отправляются.")
-        self.remember = QCheckBox("Память проекта")
+        self.remember = ui.Check("Память проекта")
         self.remember.setToolTip("Хранить до 20 пар реплик в базе на ПК. До 4 последних пар попадут в следующие вопросы.")
         self.remember.toggled.connect(self.set_memory)
         self.stop = action("Стоп", self.cancel)

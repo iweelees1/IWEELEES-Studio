@@ -8,7 +8,8 @@ from PySide6.QtCore import Qt, QSize, QRectF, QPointF, QByteArray, QBuffer, QIOD
 from PySide6.QtGui import (QColor, QIcon, QLinearGradient, QPainter,
     QPainterPath, QPen, QPixmap, QRadialGradient)
 from PySide6.QtSvg import QSvgRenderer
-from PySide6.QtWidgets import QFrame, QLabel, QSizePolicy, QSlider, QStyle, QStyleOptionSlider
+from PySide6.QtWidgets import (QCheckBox, QFrame, QLabel, QSizePolicy, QSlider, QStyle,
+    QStyleOptionButton, QStyleOptionSlider)
 
 # Primary, bright edge, on-dark text, selected surface, deep shadow, secondary light.
 THEMES = {
@@ -202,6 +203,51 @@ def write_icon(path):
             offset += len(content)
         for _, content in images:
             out.write(content)
+
+
+class Check(QCheckBox):
+    """Keep Qt input, focus, mnemonics and accessibility, paint a high-contrast indicator."""
+    def paintEvent(self,event):
+        super().paintEvent(event)
+        option=QStyleOptionButton()
+        self.initStyleOption(option)
+        box=self.style().subElementRect(QStyle.SubElement.SE_CheckBoxIndicator,option,self)
+        p=QPainter(self)
+        p.setRenderHint(QPainter.RenderHint.Antialiasing)
+        p.translate(box.topLeft())
+        p.scale(box.width()/16,box.height()/16)
+        checked=self.isChecked()
+        accent=self.palette().highlight().color()
+        edge="#e0d4ff" if self.hasFocus() or self.underMouse() else "#9290aa"
+        p.setOpacity(1.0 if self.isEnabled() else .58)
+        p.setPen(QPen(QColor(edge),1.35))
+        p.setBrush(accent if checked else QColor("#14141e"))
+        p.drawRoundedRect(QRectF(.75,.75,14.5,14.5),4,4)
+        if checked:
+            check=QPainterPath(QPointF(4,8))
+            check.lineTo(7,11)
+            check.lineTo(12,5)
+            p.setPen(QPen(QColor("white"),1.85,Qt.PenStyle.SolidLine,Qt.PenCapStyle.RoundCap,Qt.PenJoinStyle.RoundJoin))
+            p.drawPath(check)
+        p.end()
+
+
+def nova_orb():
+    widget=QLabel()
+    svg="""<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 60 60">
+      <defs><radialGradient id="orb" cx="32%" cy="25%" r="78%">
+      <stop stop-color="#eddfff"/><stop offset=".22" stop-color="#bf94ff"/>
+      <stop offset=".52" stop-color="#7032df"/><stop offset=".8" stop-color="#391463"/>
+      <stop offset="1" stop-color="#9c73fc"/></radialGradient></defs>
+      <circle cx="30" cy="30" r="27" fill="#7032df" opacity=".12"/>
+      <circle cx="30" cy="30" r="20" fill="url(#orb)"/>
+      <path d="M6 39Q27 54 55 18Q40 44 6 39" fill="#ebcbff" opacity=".8"/>
+    </svg>"""
+    pix=raster(svg,100)
+    pix.setDevicePixelRatio(2)
+    widget.setPixmap(pix)
+    widget.setFixedSize(50,50)
+    return widget
 
 
 class ShortLabel(QLabel):

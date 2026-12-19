@@ -112,7 +112,7 @@ from PySide6.QtGui import (QColor, QPainter, QLinearGradient, QPen, QFont, QFont
     QImage, QImageReader, QIcon, QDesktopServices, QKeySequence, QShortcut, QTextCursor)
 from PySide6.QtWidgets import (QApplication, QWidget, QMainWindow, QDialog, QLabel, QPushButton, QFrame,
     QHBoxLayout, QVBoxLayout, QGridLayout, QFormLayout, QStackedWidget, QLineEdit, QPlainTextEdit,
-    QComboBox, QSpinBox, QSlider, QCheckBox, QFileDialog, QInputDialog, QMessageBox, QListWidget,
+    QComboBox, QSpinBox, QSlider, QFileDialog, QInputDialog, QMessageBox, QListWidget,
     QListWidgetItem, QProgressBar, QScrollArea, QDateEdit, QDateTimeEdit, QSplitter, QSizePolicy,
     QAbstractItemView, QTableWidget, QTableWidgetItem, QHeaderView, QMenu)
 from PySide6.QtMultimedia import QMediaPlayer, QAudioOutput
@@ -587,6 +587,7 @@ class Studio(QMainWindow):
         self.current=button("",self.switch_project,"flat","track","Выбрать другой проект  ·  Ctrl+F")
         self.current.setMaximumWidth(252)
         self.status=label("Локально","muted")
+        self.status.setToolTip("Проекты и заметки хранятся на компьютере")
         self.create_btn=button("Новый проект",self.new_track,"main","plus","Создать проект  ·  Ctrl+N")
         self.work.addLayout(uirow(self.head,None,self.current,self.status,self.create_btn))
         self.stack=QStackedWidget()
@@ -756,6 +757,7 @@ class Studio(QMainWindow):
         self.search.setToolTip("Название, жанр, текст, заметки, ISRC или путь к FLP")
         self.search.addAction(ui.icon("search"),QLineEdit.ActionPosition.LeadingPosition)
         self.search.returnPressed.connect(self.open_search_result)
+        self.search.setAccessibleName("Поиск по проектам")
         self.search.setMaximumWidth(460)
         self.archive=button("Архив",lambda:None,"","archive","Показать только архивные проекты")
         self.archive.setCheckable(True)
@@ -1263,7 +1265,7 @@ class Studio(QMainWindow):
         self.clock.setText(clock(pos)+"  /  "+clock(self.player.duration()))
 
     def music_ui(self,v):
-        self.only=QCheckBox("Только текущий проект")
+        self.only=ui.Check("Только текущий проект")
         self.only.toggled.connect(self.refresh_music)
         self.near=button("Рядом с FLP",self.search_exports,"","search","Найти аудиоверсии рядом с FLP")
         self.other_folder=button("Другая папка",lambda:self.search_exports(True),"","folder")
@@ -1318,6 +1320,12 @@ class Studio(QMainWindow):
                                       "Музыка (*.mp3 *.wav *.flac *.ogg *.m4a *.aac *.aiff)")
         if paths:
             self.link_versions(self.tid,paths)
+            if self.stack.currentIndex()==4:
+                self.refresh_clip()
+                choice=self.track_audio.findData(paths[0])
+                if choice>=0:
+                    self.track_audio.setCurrentIndex(choice)
+                return
             self.only.setChecked(True)
             self.goto(2)
             if self.music.rowCount():
@@ -1585,7 +1593,7 @@ class Studio(QMainWindow):
         self.panx=slide(-100,100,0)
         self.pany=slide(-100,100,0)
         self.shade=slide(0,95,22)
-        self.typography=QCheckBox("Артист и название")
+        self.typography=ui.Check("Артист и название")
         self.typography.setChecked(True)
         self.typography.toggled.connect(self.preview_cover)
         self.tint.currentIndexChanged.connect(self.preview_cover)
@@ -1802,8 +1810,10 @@ class Studio(QMainWindow):
         self.when.dateTimeChanged.connect(self.mark_event)
         self.where.currentIndexChanged.connect(self.mark_event)
         self.dest.textChanged.connect(self.mark_event)
-        v.addLayout(uirow(label("Местное время. Напоминания работают в открытой студии. Публикация вручную.","muted",True),
-                          None,button("Новая запись",self.new_event,"","plus")))
+        line=uirow(label("Местное время. Напоминания работают в открытой студии. Публикация вручную.","muted",True),
+                   button("Новая запись",self.new_event,"","plus"))
+        line.setStretch(0,1)
+        v.addLayout(line)
         v.addWidget(self.events,1)
         editor,compose=panel(10,14)
         compose.addLayout(uirow(self.draft_title,self.draft_status))
@@ -2163,9 +2173,9 @@ class Installer(QDialog):
         v.addWidget(label("Установка студии   ·   "+VERSION,"h1"))
         v.addWidget(label("Для текущего пользователя Windows. Закрой предыдущую версию перед обновлением.","muted",True))
         v.addWidget(label(str(INSTALL),"hint",True))
-        self.short=QCheckBox("Создать ярлык на рабочем столе")
+        self.short=ui.Check("Создать ярлык на рабочем столе")
         self.short.setChecked(True)
-        self.open_after=QCheckBox("Открыть студию после установки")
+        self.open_after=ui.Check("Открыть студию после установки")
         self.open_after.setChecked(True)
         v.addWidget(self.short)
         v.addWidget(self.open_after)
