@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""IWEELEES STUDIO 0.1.0 • локальная сборка и настольная студия.
+"""IWEELEES STUDIO 0.2.0 • локальная сборка и настольная студия.
 Без аргументов исходник собирает Windows-установщик. --run запускает из исходников.
 --self-test проверяет интерфейс и данные во временной папке.
 """
@@ -24,7 +24,7 @@ from contextlib import closing
 from decimal import Decimal, InvalidOperation
 from pathlib import Path
 
-VERSION = "0.1.0"
+VERSION = "0.2.0"
 ARTIST = "IWEELEES"
 PRODUCT = "IWEELEES STUDIO"
 SETUP = "IWEELEES_STUDIO_Setup.exe"
@@ -58,6 +58,8 @@ def build():
         py = str(root / "env" / "Scripts" / "python.exe")
         appfile = root / "studio.py"
         shutil.copyfile(src, appfile)
+        for name in ("studio_logic.py", "nova_panel.py"):
+            shutil.copyfile(src.with_name(name), root / name)
         def call(*args):
             try:
                 subprocess.run(list(map(str, args)), cwd=root, check=True,timeout=840)
@@ -72,7 +74,7 @@ def build():
         print("2/4  Проверка исходников", flush=True)
         call(py, "-I", appfile, "--self-test")
         print("3/4  Упаковка приложения", flush=True)
-        call(py, "-I", "-m", "PyInstaller", "--onefile", "--windowed", "--noupx", "--noconfirm",
+        call(py, "-I", "-m", "PyInstaller", "--paths", root, "--onefile", "--windowed", "--noupx", "--noconfirm",
              "--name", Path(SETUP).stem, "--collect-all", "imageio_ffmpeg", "--exclude-module", "tkinter",
              "--exclude-module", "PySide6.QtWebEngineCore", "--exclude-module", "PySide6.QtWebEngineWidgets",
              appfile)
@@ -114,12 +116,16 @@ from PySide6.QtWidgets import (QApplication, QWidget, QMainWindow, QDialog, QLab
     QListWidgetItem, QProgressBar, QScrollArea, QDateEdit, QDateTimeEdit, QSplitter, QSizePolicy,
     QAbstractItemView, QTableWidget, QTableWidgetItem, QHeaderView)
 from PySide6.QtMultimedia import QMediaPlayer, QAudioOutput
-from PySide6.QtNetwork import QNetworkAccessManager, QNetworkRequest, QNetworkProxy, QNetworkReply
 import imageio_ffmpeg
+
+if not FROZEN:
+    sys.path.insert(0, str(Path(__file__).resolve().parent))
+import studio_logic as core
+from nova_panel import NovaPanel
 
 STAGES = ["Идея","Аранжировка","Запись","Сведение","Мастеринг","Готов к релизу","На модерации","Выпущен"]
 CHANNELS = ["Задача","Релиз","Telegram","VK","YouTube Shorts","Instagram Reels"]
-AUDIO = {".mp3",".wav",".flac",".m4a",".ogg",".aac",".aiff"}
+AUDIO = core.AUDIO
 PALETTES = [
     ("Полярная ночь", "#161035","#7341cb","#93ebff"),
     ("Плёнка", "#2a0e1a","#cb432e","#ffd4a3"),
@@ -353,6 +359,9 @@ class Store:
           pub TEXT DEFAULT '', archived INTEGER DEFAULT 0, updated TEXT DEFAULT CURRENT_TIMESTAMP);
         CREATE TABLE IF NOT EXISTS audio(
           id INTEGER PRIMARY KEY, tid INTEGER NOT NULL REFERENCES track(id), path TEXT NOT NULL, UNIQUE(tid,path));
+        CREATE TABLE IF NOT EXISTS audio_meter(
+          aid INTEGER PRIMARY KEY REFERENCES audio(id) ON DELETE CASCADE, size INTEGER NOT NULL,
+          modified INTEGER NOT NULL, lufs REAL NOT NULL, peak REAL NOT NULL, lra REAL NOT NULL);
         CREATE TABLE IF NOT EXISTS event(
           id INTEGER PRIMARY KEY, tid INTEGER NOT NULL REFERENCES track(id), due TEXT NOT NULL,
           channel TEXT NOT NULL, target TEXT DEFAULT '', body TEXT NOT NULL, done INTEGER DEFAULT 0);
@@ -516,6 +525,20 @@ class Finder(QThread):
         except Exception as err:
             self.failed.emit(str(err))
 
+class ExportFinder(QThread):
+    def __init__(self,tid,flp,linked,folder,parent):
+        super().__init__(parent)
+        self.tid,self.flp,self.linked,self.folder=tid,flp,linked,folder
+        self.results=[]
+        self.failure=""
+
+    def run(self):
+        try:
+            self.results=core.exports(self.flp,self.linked,self.folder)
+        except (OSError,ValueError) as exc:
+            self.failure=str(exc)
+
+
 class Studio(QMainWindow):
     def __init__(self,store):
         super().__init__()
@@ -527,7 +550,9 @@ class Studio(QMainWindow):
         self.variant=0
         self.finder=None
         self.video=None
-        self.nova_reply=None
+        self.export_scan=None
+        self.meter=None
+        self.meter_cache={}
         self.setWindowTitle(PRODUCT+"   /   "+VERSION)
         self.resize(1400,850)
         self.setMinimumSize(920,620)
@@ -615,6 +640,8 @@ class Studio(QMainWindow):
             self.refresh_plan()
         elif i==6:
             self.refresh_report()
+        if i==7 and not TEST:
+            self.nova_panel.probe()
         self.head.setText(self.names[i])
         self.stack.setCurrentIndex(i)
         for j,b in enumerate(self.nav):
@@ -745,7 +772,8 @@ class Studio(QMainWindow):
         self.lyrics.setPlaceholderText("Текст трека…")
         v.addLayout(uirow(self.title,self.stage,label("BPM","muted"),self.bpm))
         v.addLayout(uirow(self.ton,self.genre,self.isrc,self.pub))
-        v.addLayout(uirow(self.flname,None,button("Привязать FLP",self.attach),button("Открыть в FL Studio",self.open_fl)))
+        v.addLayout(uirow(self.flname,None,button("Привязать FLP",self.attach),
+                          button("Найти экспорты",self.search_exports),button("Открыть в FL Studio",self.open_fl)))
         grid=QGridLayout()
         grid.addWidget(label("Текст","h2"),0,0)
         grid.addWidget(label("Заметки","h2"),0,1)
@@ -772,6 +800,7 @@ class Studio(QMainWindow):
         self.auto.stop()
         self.loading=True
         self.tid=tid
+        self.nova_panel.bind(tid)
         r=self.song()
         self.photo=None
         self.photo_path=""
@@ -916,13 +945,21 @@ class Studio(QMainWindow):
     def music_ui(self,v):
         self.only=QCheckBox("Только текущий проект")
         self.only.toggled.connect(self.refresh_music)
-        v.addLayout(uirow(self.only,None,button("+  Добавить версии",self.add_audio,"main")))
-        self.music=table(["Проект","Аудиофайл","Формат","Размер"])
+        v.addLayout(uirow(self.only,None,button("Рядом с FLP",self.search_exports),
+                          button("Другая папка",lambda:self.search_exports(True)),
+                          button("+  Добавить версии",self.add_audio,"main")))
+        self.music=table(["Проект","Аудиофайл","Формат","Размер","Громкость"])
+        self.music.itemSelectionChanged.connect(self.show_meter)
         self.music.cellDoubleClicked.connect(lambda r,c:self.listen())
         v.addWidget(self.music,1)
         v.addLayout(uirow(button("▶  Слушать",self.listen,"main"),button("К проекту",self.jump_music),
                           button("Папка файла",self.open_music_folder),None,button("Отвязать",self.remove_audio)))
-        v.addWidget(label("Библиотека хранит ссылки. При перемещении файла привяжи его заново.","muted",True))
+        self.measure_btn=button("Измерить",self.measure)
+        self.stop_meter=button("Стоп",self.cancel_meter)
+        self.stop_meter.setEnabled(False)
+        self.measure_text=label("","hint",True)
+        v.addLayout(uirow(self.measure_btn,self.stop_meter,self.measure_text))
+        v.addWidget(label("Библиотека хранит ссылки на оригиналы. Если переместишь файл, привяжи его заново.","muted",True))
 
     def add_audio(self):
         if not self.tid:
@@ -932,24 +969,212 @@ class Studio(QMainWindow):
         paths,_=QFileDialog.getOpenFileNames(self,"Аудио для «"+self.song()["title"]+"»","",
                                       "Музыка (*.mp3 *.wav *.flac *.ogg *.m4a *.aac *.aiff)")
         if paths:
-            with self.s.db:
-                self.s.db.executemany("INSERT OR IGNORE INTO audio(tid,path) VALUES(?,?)",[(self.tid,p) for p in paths])
+            self.link_versions(self.tid,paths)
             self.goto(2)
+
+    def search_exports(self,choose=False):
+        if not self.tid:
+            return warn(self,"Открой проект с привязанным FLP.")
+        if self.export_scan is not None or not self.save():
+            return
+        tid=self.tid
+        flp=self.song()["flp"]
+        if not flp:
+            return warn(self,"Сначала привяжи FLP в разделе «Проект».")
+        folder=QFileDialog.getExistingDirectory(self,"Папка с версиями трека") if choose else None
+        if choose and not folder:
+            return
+        linked=[r[0] for r in self.s.rows("SELECT path FROM audio WHERE tid=?",tid)]
+        worker=ExportFinder(tid,flp,linked,folder,self)
+        self.export_scan=worker
+        self.status.setText("Поиск аудио…")
+        worker.finished.connect(self.exports_found)
+        worker.start()
+
+    def exports_found(self):
+        worker=self.sender()
+        if worker is not self.export_scan:
+            return
+        self.export_scan=None
+        try:
+            if self.status.text()=="Поиск аудио…":
+                self.status.setText("Локально")
+            if worker.isInterruptionRequested() or worker.tid!=self.tid:
+                return
+            if worker.failure:
+                return warn(self,worker.failure)
+            self.choose_exports(worker.tid,worker.flp,worker.results)
+        finally:
+            worker.deleteLater()
+
+    def choose_exports(self,tid,flp,rows):
+        if tid!=self.tid or self.song()["flp"]!=flp:
+            return
+        if not rows:
+            return warn(self,"Новых версий не найдено. Если экспорты лежат отдельно, нажми «Другая папка».")
+        win=QDialog(self)
+        win.setWindowTitle("Экспорты FL Studio")
+        win.resize(720,505)
+        layout=column(win,10,18)
+        layout.addWidget(label("Аудио для «"+self.song()["title"]+"»","h2",True))
+        layout.addWidget(label("Отмечены файлы с названием проекта FL Studio. Проверь выбор. "
+                               "В студию добавятся только ссылки на файлы.","muted",True))
+        choices=QListWidget()
+        for matched,mtime,path,size in rows:
+            p=Path(path)
+            date=dt.datetime.fromtimestamp(mtime).strftime("%d.%m.%Y  %H:%M")
+            item=QListWidgetItem(f"{date}     {p.parent.name} / {p.name}     {size/1048576:.1f} МБ")
+            item.setData(Qt.ItemDataRole.UserRole,path)
+            item.setToolTip(path)
+            item.setCheckState(Qt.CheckState.Checked if matched else Qt.CheckState.Unchecked)
+            choices.addItem(item)
+        layout.addWidget(choices,1)
+        def checked():
+            return [choices.item(i).data(Qt.ItemDataRole.UserRole) for i in range(choices.count())
+                    if choices.item(i).checkState()==Qt.CheckState.Checked]
+        attach=button("Привязать",win.accept,"main")
+        def changed(*args):
+            n=len(checked())
+            attach.setEnabled(n>0)
+            attach.setText(f"Привязать  ·  {n}")
+        choices.itemChanged.connect(changed)
+        changed()
+        layout.addLayout(uirow(button("Отмена",win.reject),None,attach))
+        if win.exec()==QDialog.DialogCode.Accepted and tid==self.tid:
+            added=self.link_versions(tid,checked())
+            self.only.setChecked(True)
+            self.goto(2)
+            self.status.setText(f"Добавлено версий · {added}")
+
+    def link_versions(self,tid,paths):
+        existing={core.file_key(r[0]) for r in self.s.rows("SELECT path FROM audio WHERE tid=?",tid)}
+        new=[]
+        for path in paths:
+            key=core.file_key(path)
+            if key not in existing and Path(path).suffix.lower() in AUDIO and Path(path).is_file():
+                new.append((tid,str(path)))
+                existing.add(key)
+        with self.s.db:
+            self.s.db.executemany("INSERT OR IGNORE INTO audio(tid,path) VALUES(?,?)",new)
+        return len(new)
+
+    def measure(self):
+        if self.meter is not None:
+            return
+        row=self.audio_row()
+        if not row:
+            return warn(self,"Выбери аудиоверсию для измерения.")
+        p=Path(row["path"])
+        if p.suffix.lower() not in AUDIO or not p.is_file():
+            return warn(self,"Аудиофайл недоступен.")
+        exe=imageio_ffmpeg.get_ffmpeg_exe()
+        info=p.stat()
+        stamp=(info.st_size,info.st_mtime_ns)
+        proc=QProcess(self)
+        self.meter=proc
+        self.measure_btn.setEnabled(False)
+        self.stop_meter.setEnabled(True)
+        self.measure_text.setText("Измеряю громкость  ·  "+p.name)
+
+        def finished(code,exit_status):
+            if self.meter is not proc:
+                return
+            try:
+                if code!=0:
+                    raise ValueError("Не удалось декодировать аудио. Проверь формат записи.")
+                current=p.stat()
+                if stamp!=(current.st_size,current.st_mtime_ns):
+                    raise ValueError("Файл изменился во время анализа. Повтори измерение.")
+                log=bytes(proc.readAllStandardError()).decode("utf-8","replace")
+                values=core.meter_values(log)
+                alive=self.s.one("SELECT id FROM audio WHERE id=? AND path=? AND tid=?",
+                                 row["id"],row["path"],row["tid"])
+                if not alive:
+                    raise ValueError("Связь с аудиоверсией уже удалена.")
+                self.s.put("""INSERT OR REPLACE INTO audio_meter(aid,size,modified,lufs,peak,lra)
+                              VALUES(?,?,?,?,?,?)""",row["id"],*stamp,*values)
+                self.refresh_music()
+                self.measure_text.setText(self.describe_meter(p.name,*values))
+            except (ValueError,OSError,sqlite3.Error) as exc:
+                self.measure_text.setText(str(exc))
+            finally:
+                self.release_meter(proc)
+
+        def error(*args):
+            if self.meter is proc:
+                self.measure_text.setText("Ошибка FFmpeg · "+proc.errorString())
+                self.release_meter(proc)
+
+        proc.finished.connect(finished)
+        proc.errorOccurred.connect(error)
+        proc.start(exe,core.meter_args(p))
+
+    def release_meter(self,proc):
+        if self.meter is proc:
+            self.meter=None
+            self.measure_btn.setEnabled(True)
+            self.stop_meter.setEnabled(False)
+            proc.deleteLater()
+
+    def cancel_meter(self):
+        proc=self.meter
+        if proc is None:
+            return
+        self.meter=None
+        self.measure_btn.setEnabled(True)
+        self.stop_meter.setEnabled(False)
+        self.measure_text.setText("Измерение остановлено.")
+        if proc.state()!=QProcess.ProcessState.NotRunning:
+            proc.kill()
+            proc.waitForFinished(1500)
+        proc.deleteLater()
+
+    @staticmethod
+    def describe_meter(name,lufs,peak,lra):
+        hint="   ·   Пик выше 0 dBTP. Проверь мастер." if peak>0 else ""
+        return f"{name}   ·   {lufs:.1f} LUFS   ·   пик {peak:.2f} dBTP   ·   диапазон {lra:.1f} LU"+hint
+
+    def show_meter(self):
+        if self.meter is not None:
+            return
+        result=self.meter_cache.get(selected(self.music))
+        if result:
+            self.measure_text.setText(self.describe_meter(*result))
+        else:
+            self.measure_text.setText("Выбери версию и нажми «Измерить». FFmpeg анализирует запись без изменения файла.")
+
     def refresh_music(self,*args):
-        sql="SELECT a.*,t.title FROM audio a JOIN track t ON a.tid=t.id"
+        previous=selected(self.music)
+        sql="""SELECT a.*,t.title,m.size,m.modified,m.lufs,m.peak,m.lra FROM audio a
+               JOIN track t ON a.tid=t.id LEFT JOIN audio_meter m ON a.id=m.aid"""
         args=()
         if self.only.isChecked():
             sql+=" WHERE a.tid=?"
             args=(self.tid,)
         values=[]
+        self.meter_cache={}
+        position=-1
         for r in self.s.rows(sql+" ORDER BY a.id DESC",*args):
             p=Path(r["path"])
+            loud="—"
             try:
-                size=f"{p.stat().st_size/1048576:.1f} МБ"
+                info=p.stat()
+                size=f"{info.st_size/1048576:.1f} МБ"
+                if r["size"]==info.st_size and r["modified"]==info.st_mtime_ns:
+                    loud=f'{r["lufs"]:.1f} LUFS'
+                    self.meter_cache[r["id"]]=(p.name,r["lufs"],r["peak"],r["lra"])
             except OSError:
                 size="Нет файла"
-            values.append((r["id"],[r["title"],p.name,p.suffix[1:].upper(),size]))
+            if previous==r["id"]:
+                position=len(values)
+            values.append((r["id"],[r["title"],p.name,p.suffix[1:].upper(),size,loud]))
+        self.music.blockSignals(True)
         fill(self.music,values)
+        if position>=0:
+            self.music.selectRow(position)
+        self.music.blockSignals(False)
+        self.show_meter()
+
     def audio_row(self):
         return self.s.one("SELECT * FROM audio WHERE id=?",selected(self.music))
     def jump_music(self):
@@ -1239,74 +1464,10 @@ class Studio(QMainWindow):
             self.total.setText(self.total.text()+"  ·  Показаны 3000 строк")
 
     def nova_ui(self,v):
-        self.net=QNetworkAccessManager(self)
-        self.net.setProxy(QNetworkProxy(QNetworkProxy.ProxyType.NoProxy))
-        self.models=QComboBox()
-        self.models.setEditable(True)
-        self.models.addItem(self.s.get("model","qwen3"))
-        self.models.setMinimumWidth(160)
-        v.addLayout(uirow(label("Ollama  ·  127.0.0.1","hint"),None,self.models,button("Найти модели",lambda:self.nova(False))))
-        self.answer=QPlainTextEdit()
-        self.answer.setReadOnly(True)
-        self.answer.setPlaceholderText("Запусти Ollama с локальной моделью. Нажми «Найти модели» и задай вопрос.")
-        self.ask=QPlainTextEdit()
-        self.ask.setPlaceholderText("Например, предложи три варианта припева без глагольных рифм.")
-        self.ask.setMaximumHeight(116)
-        self.context=QCheckBox("Добавить название и текст открытого трека")
-        self.na=button("Спросить Nova",lambda:self.nova(True),"main")
-        v.addWidget(self.answer,1)
-        v.addWidget(self.ask)
-        v.addLayout(uirow(self.context,None,button("Стоп",self.cancel_nova),self.na))
-        v.addWidget(label("Каждый запрос отдельный. Nova не управляет ПК и не публикует материалы.","muted",True))
-    def cancel_nova(self):
-        if self.nova_reply is not None:
-            self.nova_reply.abort()
-    def nova(self,generate):
-        if self.nova_reply is not None:
-            return
-        prompt=self.ask.toPlainText().strip()
-        model=self.models.currentText().strip()
-        if generate and (not prompt or not model):
-            return warn(self,"Укажи модель и задай вопрос.")
-        if generate and ("cloud" in model.lower() or "/" in model and "://" in model):
-            return warn(self,"Выбери локальную модель.")
-        req=QNetworkRequest(QUrl("http://127.0.0.1:11434/api/"+("generate" if generate else "tags")))
-        req.setAttribute(QNetworkRequest.Attribute.RedirectPolicyAttribute,QNetworkRequest.RedirectPolicy.ManualRedirectPolicy)
-        req.setTransferTimeout(180000 if generate else 7000)
-        if generate:
-            self.s.setting("model",model)
-            if self.context.isChecked() and self.tid:
-                prompt+="\nНазвание и исходный текст песни\n"+self.title.text()+"\n"+self.lyrics.toPlainText()
-            body={"model":model,"stream":False,"system":"Ты Nova, помощник музыканта IWEELEES. Отвечай по-русски, кратко. Не утверждай, что выполнила действия в программах.","prompt":prompt}
-            req.setRawHeader(b"Content-Type",b"application/json")
-            reply=self.net.post(req,QByteArray(json.dumps(body,ensure_ascii=False).encode()))
-        else:
-            reply=self.net.get(req)
-        self.nova_reply=reply
-        self.na.setEnabled(False)
-        self.answer.setPlainText("Ожидаю ответ Ollama…")
-        def finished():
-            self.na.setEnabled(True)
-            self.nova_reply=None
-            try:
-                raw=bytes(reply.readAll())
-                if reply.error()!=QNetworkReply.NetworkError.NoError:
-                    raise ValueError(reply.errorString()+"\nУбедись, что Ollama запущена и модель загружена.")
-                result=json.loads(raw)
-                if generate:
-                    self.answer.setPlainText(result.get("response") or result.get("error") or "Нет ответа.")
-                else:
-                    names=[m["name"] for m in result["models"] if "cloud" not in m["name"].lower() and not m.get("remote_host")]
-                    self.models.clear()
-                    self.models.addItems(names)
-                    if model in names:
-                        self.models.setCurrentText(model)
-                    self.answer.setPlainText("Выбери модель для запроса." if names else "Локальные модели не найдены.")
-            except Exception as exc:
-                self.answer.setPlainText(str(exc))
-            finally:
-                reply.deleteLater()
-        reply.finished.connect(finished)
+        def track_source():
+            return (self.title.text(),self.genre.text(),self.bpm.value(),self.ton.text(),self.lyrics.toPlainText())
+        self.nova_panel=NovaPanel(self.s,track_source)
+        v.addWidget(self.nova_panel,1)
 
     def options_ui(self,v):
         v.addWidget(label("FL Studio","h2"))
@@ -1357,8 +1518,17 @@ class Studio(QMainWindow):
                 return event.ignore()
         if not self.save():
             return event.ignore()
+        if self.export_scan is not None:
+            self.export_scan.requestInterruption()
+            if not self.export_scan.wait(1500):
+                warn(self,"Поиск экспортов ещё идёт. Подожди несколько секунд.")
+                return event.ignore()
+            self.export_scan=None
+        if self.nova_panel.client.op=="pull" and not yes(self,"Остановить ожидание загрузки модели и закрыть студию?"):
+            return event.ignore()
         self.player.stop()
-        self.cancel_nova()
+        self.cancel_meter()
+        self.nova_panel.cancel()
         event.accept()
 
 def install_files(source,folder):
@@ -1417,6 +1587,159 @@ def require(ok,message):
     if not ok:
         raise RuntimeError("Самопроверка · "+message)
 
+def wait_until(condition,timeout=20000):
+    import time
+    until=time.monotonic()+timeout/1000
+    while not condition() and time.monotonic()<until:
+        QApplication.processEvents()
+        QThread.msleep(8)
+    require(condition(),"Тайм-аут фоновой операции")
+
+
+def check_nova(win,k):
+    panel=win.nova_panel
+    require(panel.tid==k and not panel.send.isEnabled(),"Nova без модели")
+    panel.scan_text()
+    require("Строк — 1" in panel.view.toPlainText(),"Локальный разбор без Ollama")
+    panel.ask.setPlainText("Мои слова\nМои слова")
+    panel.scan_text()
+    require("×2" in panel.view.toPlainText(),"Локальные повторы")
+    panel.ask.clear()
+    panel.remember.setChecked(True)
+    panel.memory.append(k,"набросок","идея")
+    panel.restore_history()
+    require("набросок" in panel.view.toPlainText(),"Память Nova")
+    panel.bind(None)
+    require(not panel.view.toPlainText() and not panel.remember.isChecked(),"Изоляция памяти")
+    panel.bind(k)
+    require(panel.remember.isChecked() and "идея" in panel.view.toPlainText(),"Возврат к проекту")
+    panel.memory.clear(k)
+    panel.remember.setChecked(False)
+    if os.environ.get("GITHUB_ACTIONS")=="true":
+        check_nova_http(panel,k)
+
+
+def check_nova_http(panel,k):
+    # Only a loopback test double on the Windows runner. No model or customer service required.
+    from http.server import BaseHTTPRequestHandler, HTTPServer
+    import threading
+    import nova_panel
+    requests=[]
+    config={"cloud":False,"empty":True}
+    class Handler(BaseHTTPRequestHandler):
+        def log_message(self,*args):
+            pass
+
+        def do_GET(self):
+            requests.append((self.path,None))
+            models=[] if config["empty"] else [{"name":core.MODEL},{"name":"ignore:cloud"}]
+            self.respond([{"models":models}])
+
+        def do_POST(self):
+            payload=json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+            requests.append((self.path,payload))
+            if self.path=="/api/show":
+                meta={"details":{"format":"gguf"},"capabilities":["completion"]}
+                if config["cloud"]:
+                    meta["remote_host"]="remote.invalid"
+                self.respond([meta])
+            elif self.path=="/api/chat":
+                self.respond([{"message":{"content":"При"}},{"message":{"content":"вет"},"done":True}])
+            elif self.path=="/api/pull":
+                config["empty"]=False
+                self.respond([{"status":"pulling","completed":2,"total":3},{"status":"success"}])
+            else:
+                self.send_error(404)
+
+        def respond(self,values):
+            raw=b"\n".join(json.dumps(v,ensure_ascii=False).encode() for v in values)+b"\n"
+            self.send_response(200)
+            self.send_header("Content-Type","application/x-ndjson")
+            self.send_header("Content-Length",str(len(raw)))
+            self.end_headers()
+            self.wfile.write(raw)
+
+    with HTTPServer(("127.0.0.1",0),Handler) as server:
+        thread=threading.Thread(target=server.serve_forever,daemon=True)
+        thread.start()
+        original=nova_panel.OLLAMA
+        nova_panel.OLLAMA=f"http://127.0.0.1:{server.server_port}/api/"
+        def complete():
+            wait_until(lambda:panel.client.op is None)
+        try:
+            panel.probe()
+            complete()
+            require(panel.connected and not panel.names and not panel.send.isEnabled(),"Ollama без моделей")
+            panel.client.request("pull",{"model":core.MODEL,"stream":True})
+            complete()
+            require(panel.names==[core.MODEL] and panel.send.isEnabled(),"Обновление после загрузки")
+            panel.ask.setPlainText("Тестовый вопрос")
+            config["cloud"]=True
+            panel.submit()
+            complete()
+            require(requests[-1]==("/api/show",{"model":core.MODEL}) and not panel.pending,
+                    "Блокировка облачной модели до отправки")
+            config["cloud"]=False
+            panel.submit()
+            complete()
+            require(requests[-1][0]=="/api/chat" and requests[-1][1]["messages"][-1]["content"]=="Тестовый вопрос",
+                    "Вопрос без вложения")
+            require(panel.last_answer=="Привет" and not panel.memory.history(k),"Потоковый ответ без записи")
+            panel.remember.setChecked(True)
+            panel.attach.setChecked(True)
+            panel.ask.setPlainText("Мой запрос")
+            panel.submit()
+            complete()
+            require("Вторая строка" in requests[-1][1]["messages"][-1]["content"] and not panel.attach.isChecked(),
+                    "Разовое вложение")
+            require(panel.memory.history(k)==[("Мой запрос","Привет")],"Текст вложения не пишется в вопрос")
+            panel.ask.setPlainText("Продолжай")
+            panel.submit()
+            complete()
+            require(len(requests[-1][1]["messages"])==4 and
+                    "Вторая строка" not in str(requests[-1][1]["messages"]),"Контекст текущего проекта")
+            panel.ask.setPlainText("Стоп")
+            panel.submit()
+            panel.cancel()
+            require(panel.pending is None and panel.client.op is None and len(panel.memory.history(k))==2,
+                    "Отмена не записывает фрагмент")
+        finally:
+            panel.cancel()
+            nova_panel.OLLAMA=original
+            server.shutdown()
+            thread.join(3)
+
+
+def check_exports(app,win,folder,k,song):
+    import struct
+    flp=folder/"Demo.flp"
+    flp.write_bytes(b"fake project")
+    win.s.put("UPDATE track SET flp=? WHERE id=?",str(flp),k)
+    rows=core.exports(flp,[])
+    require(len(rows)==1 and rows[0][0],"Версия рядом с FLP")
+    require(win.link_versions(k,[song,song])==1 and win.link_versions(k,[song])==0,"Привязка без дублей")
+    require(core.exports(flp,[song])==[],"Уже привязанная версия")
+    with wave.open(str(song),"wb") as audio:
+        audio.setparams((1,2,44100,0,"NONE","not compressed"))
+        second=b"".join(struct.pack("<h",round(8000*math.sin(2*math.pi*440*i/44100))) for i in range(44100))
+        audio.writeframes(second*4)
+    original=song.read_bytes()
+    win.refresh_music()
+    win.music.selectRow(0)
+    win.measure()
+    wait_until(lambda:win.meter is None,30000)
+    require(len(win.meter_cache)==1,"Измерение WAV · "+win.measure_text.text())
+    name,lufs,peak,lra=next(iter(win.meter_cache.values()))
+    require(-21<lufs<-11 and -14<peak<-11 and 0<=lra<3,"Тестовый сигнал")
+    require(song.read_bytes()==original,"Оригинал не изменён")
+    with wave.open(str(song),"wb") as audio:
+        audio.setparams((1,2,44100,0,"NONE","not compressed"))
+        audio.writeframes(second*2)
+    win.refresh_music()
+    require(not win.meter_cache,"Изменение аудио сбрасывает показания")
+    require(flp.read_bytes()==b"fake project","Исходный FLP не изменён")
+
+
 def checks(app):
     with tempfile.TemporaryDirectory(prefix="iw-test-",ignore_cleanup_errors=True) as temp:
         folder=Path(temp)
@@ -1436,6 +1759,7 @@ def checks(app):
         for i in range(9):
             win.goto(i)
             require(win.stack.currentIndex()==i,"Раздел "+str(i))
+        check_nova(win,k)
         win.goto(5)
         win.body.setPlainText("Тестовый анонс")
         win.save_event()
@@ -1457,7 +1781,7 @@ def checks(app):
         with wave.open(str(song),"wb") as audio:
             audio.setparams((1,2,44100,0,"NONE","not compressed"))
             audio.writeframes(b"\x00\x00"*44100)
-        s.put("INSERT INTO audio(tid,path) VALUES(?,?)",k,str(song))
+        check_exports(app,win,folder,k,song)
         win.refresh_music()
         require(win.music.rowCount()==1,"Импорт WAV")
         movie=folder/"preview.mp4"

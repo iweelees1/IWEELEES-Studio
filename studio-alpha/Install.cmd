@@ -4,7 +4,9 @@ chcp 65001 >nul
 title IWEELEES STUDIO Setup
 set "IW_FILE=%~dp0IWEELEES_Studio.py"
 if not exist "%IW_FILE%" goto :missing
-echo IWEELEES STUDIO   /   0.1.0   /   Windows x64
+if not exist "%~dp0studio_logic.py" goto :missing
+if not exist "%~dp0nova_panel.py" goto :missing
+echo IWEELEES STUDIO   /   0.2.0   /   Windows x64
 echo.
 set "IW_TRIED="
 :locate
@@ -54,7 +56,7 @@ echo Если установка только что закончилась, п�
 pause
 exit /b 1
 :missing
-echo Распакуй ZIP целиком. Оба файла Install.cmd и IWEELEES_Studio.py должны лежать рядом.
+echo Распакуй ZIP целиком. Install.cmd и все файлы .py должны лежать рядом.
 pause
 exit /b 1
 :error
