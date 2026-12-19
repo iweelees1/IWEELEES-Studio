@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""IWEELEES STUDIO 0.2.0 • локальная сборка и настольная студия.
+"""IWEELEES STUDIO 0.3.0 • локальная сборка и настольная студия.
 Без аргументов исходник собирает Windows-установщик. --run запускает из исходников.
 --self-test проверяет интерфейс и данные во временной папке.
 """
@@ -24,7 +24,7 @@ from contextlib import closing
 from decimal import Decimal, InvalidOperation
 from pathlib import Path
 
-VERSION = "0.2.0"
+VERSION = "0.3.0"
 ARTIST = "IWEELEES"
 PRODUCT = "IWEELEES STUDIO"
 SETUP = "IWEELEES_STUDIO_Setup.exe"
@@ -33,7 +33,7 @@ FROZEN = bool(getattr(sys, "frozen", False))
 LOCAL = Path(os.environ.get("LOCALAPPDATA") or str(Path.home() / ".local" / "share"))
 INSTALL = LOCAL / "Programs" / "IWEELEES Studio"
 DATA = LOCAL / "IWEELEES Studio" / "Data"
-REQ = ("PySide6==6.8.3", "pyinstaller==6.13.0", "imageio-ffmpeg==0.6.0")
+REQ = ("PySide6==6.8.3", "pyinstaller==6.13.0", "imageio-ffmpeg==0.6.0", "segno==1.6.6")
 TEST = "--self-test" in sys.argv
 flags = getattr(subprocess, "CREATE_NO_WINDOW", 0)
 
@@ -58,7 +58,7 @@ def build():
         py = str(root / "env" / "Scripts" / "python.exe")
         appfile = root / "studio.py"
         shutil.copyfile(src, appfile)
-        for name in ("studio_logic.py", "nova_panel.py"):
+        for name in ("studio_logic.py", "nova_panel.py", "bandlink_core.py", "bandlink_panel.py"):
             shutil.copyfile(src.with_name(name), root / name)
         def call(*args):
             try:
@@ -75,7 +75,7 @@ def build():
         call(py, "-I", appfile, "--self-test")
         print("3/4  Упаковка приложения", flush=True)
         call(py, "-I", "-m", "PyInstaller", "--paths", root, "--onefile", "--windowed", "--noupx", "--noconfirm",
-             "--name", Path(SETUP).stem, "--collect-all", "imageio_ffmpeg", "--exclude-module", "tkinter",
+             "--name", Path(SETUP).stem, "--collect-all", "imageio_ffmpeg", "--copy-metadata", "segno", "--exclude-module", "tkinter",
              "--exclude-module", "PySide6.QtWebEngineCore", "--exclude-module", "PySide6.QtWebEngineWidgets",
              appfile)
         built = root / "dist" / SETUP
@@ -122,9 +122,11 @@ if not FROZEN:
     sys.path.insert(0, str(Path(__file__).resolve().parent))
 import studio_logic as core
 from nova_panel import NovaPanel
+import bandlink_core as bl
+from bandlink_panel import BandPanel
 
 STAGES = ["Идея","Аранжировка","Запись","Сведение","Мастеринг","Готов к релизу","На модерации","Выпущен"]
-CHANNELS = ["Задача","Релиз","Telegram","VK","YouTube Shorts","Instagram Reels"]
+CHANNELS = ["Задача","Релиз",*bl.CHANNELS]
 AUDIO = core.AUDIO
 PALETTES = [
     ("Полярная ночь", "#161035","#7341cb","#93ebff"),
@@ -148,7 +150,7 @@ QPushButton:pressed {background:#4d3783;}
 QPushButton:disabled {color:#9893a7; background:#24222e;}
 QPushButton#main {background:#7750d7; color:white; border:1px solid #926cea; font-weight:600;}
 QPushButton#main:hover {background:#8965e8;}
-QPushButton#nav {background:transparent; border:none; text-align:left; padding:12px; color:#bab6ce;}
+QPushButton#nav {background:transparent; border:none; text-align:left; padding:9px 12px; color:#bab6ce;}
 QPushButton#nav:hover {background:#242037;}
 QPushButton#nav:checked {background:#392863; color:#f3edff; font-weight:600;}
 QPushButton:focus, QPlainTextEdit:focus, QLineEdit:focus, QComboBox:focus {border:1px solid #ae8bff;}
@@ -374,6 +376,7 @@ class Store:
           lyrics TEXT, notes TEXT);
         PRAGMA user_version=1;
         """)
+        self.band=bl.BandLinks(self.db)
     def rows(self,sql,*args):
         return self.db.execute(sql,args).fetchall()
     def one(self,sql,*args):
@@ -430,6 +433,7 @@ class Store:
                 if tid:
                     z.writestr("track.json",json.dumps(dict(track),ensure_ascii=False,indent=2))
                     z.writestr("lyrics.txt",track["lyrics"])
+                    z.writestr("bandlink.json",json.dumps(self.band.archive(tid),ensure_ascii=False,indent=2))
                     for name,p in files.items():
                         if p.is_file() and p.resolve()!=Path(dest).resolve():
                             z.write(p,name)
@@ -582,13 +586,13 @@ class Studio(QMainWindow):
         self.stack=QStackedWidget()
         work.addWidget(self.stack,1)
         self.nav=[]
-        self.names=["Студия","Проект","Аудио","Обложка","Сниппет","План","FreshTunes","Nova AI","Настройки"]
+        self.names=["Студия","Проект","Аудио","Обложка","Сниппет","План","FreshTunes","BandLink","Nova AI","Настройки"]
         builders=[self.home_ui,self.track_ui,self.music_ui,self.cover_ui,self.video_ui,self.plan_ui,
-                  self.report_ui,self.nova_ui,self.options_ui]
+                  self.report_ui,self.band_ui,self.nova_ui,self.options_ui]
         for i,fn in enumerate(builders):
             if i==5:
                 rail.addSpacing(14)
-            if i==8:
+            if i==9:
                 rail.addStretch()
             nav=button(self.names[i],lambda k=i:self.goto(k),"nav")
             nav.setCheckable(True)
@@ -640,7 +644,9 @@ class Studio(QMainWindow):
             self.refresh_plan()
         elif i==6:
             self.refresh_report()
-        if i==7 and not TEST:
+        elif i==7:
+            self.band_panel.bind(self.tid)
+        if i==8 and not TEST:
             self.nova_panel.probe()
         self.head.setText(self.names[i])
         self.stack.setCurrentIndex(i)
@@ -770,7 +776,7 @@ class Studio(QMainWindow):
         self.notes.setPlaceholderText("Идеи, задачи по сведению, заметки по записи…")
         self.lyrics=QPlainTextEdit()
         self.lyrics.setPlaceholderText("Текст трека…")
-        v.addLayout(uirow(self.title,self.stage,label("BPM","muted"),self.bpm))
+        v.addLayout(uirow(self.title,self.stage,label("BPM","muted"),self.bpm,button("BandLink",lambda:self.goto(7))))
         v.addLayout(uirow(self.ton,self.genre,self.isrc,self.pub))
         v.addLayout(uirow(self.flname,None,button("Привязать FLP",self.attach),
                           button("Найти экспорты",self.search_exports),button("Открыть в FL Studio",self.open_fl)))
@@ -1364,7 +1370,8 @@ class Studio(QMainWindow):
         v.addWidget(self.events,1)
         v.addLayout(uirow(self.when,self.where,self.dest))
         v.addWidget(self.body)
-        v.addLayout(uirow(button("Новый",self.blank_event),button("Скопировать",self.copy_body),
+        v.addLayout(uirow(button("Новый",self.blank_event),button("+ BandLink",self.insert_bandlink),
+                          button("Скопировать",self.copy_body),
                           button("Выполнено / вернуть",self.done_event),None,button("Сохранить",self.save_event,"main")))
 
     def blank_event(self):
@@ -1409,6 +1416,23 @@ class Studio(QMainWindow):
         else:
             return warn(self,"Открой трек для новой задачи.")
         self.refresh_plan()
+    def insert_bandlink(self):
+        tid=self.tid
+        if self.event_id:
+            event=self.s.one("SELECT tid FROM event WHERE id=?",self.event_id)
+            if not event:
+                return warn(self,"Событие уже недоступно.")
+            tid=event["tid"]
+        url=self.s.band.url(tid,self.where.currentText())
+        if not url:
+            return warn(self,"Сначала привяжи страницу BandLink к треку этого черновика.")
+        body=self.body.toPlainText()
+        if url in body.split():
+            return
+        self.body.moveCursor(QTextCursor.MoveOperation.End)
+        self.body.insertPlainText(("\n" if body and not body.endswith("\n") else "")+url)
+        self.status.setText("Ссылка добавлена")
+
     def copy_body(self):
         if self.body.toPlainText():
             QApplication.clipboard().setText(self.body.toPlainText())
@@ -1420,7 +1444,7 @@ class Studio(QMainWindow):
 
     def report_ui(self,v):
         v.addLayout(uirow(button("Открыть кабинет",lambda:QDesktopServices.openUrl(QUrl("https://freshtunes.ru/ft/account/login"))),
-                          None,button("Шаблон",self.csv_template),button("Импорт CSV",self.csv_file,"main")))
+                          button("BandLink",lambda:self.goto(7)),None,button("Шаблон",self.csv_template),button("Импорт CSV",self.csv_file,"main")))
         v.addWidget(label("Учёт по локальным отчётам. Валюты считаются отдельно. Синхронизации с аккаунтом нет.","muted",True))
         self.total=label("","h2",True)
         v.addWidget(self.total)
@@ -1462,6 +1486,10 @@ class Studio(QMainWindow):
                     f'{Decimal(r["amount"]):f} {r["currency"]}']) for r in rows[:3000]])
         if len(rows)>3000:
             self.total.setText(self.total.text()+"  ·  Показаны 3000 строк")
+
+    def band_ui(self,v):
+        self.band_panel=BandPanel(self.s,ARTIST,self.due_check)
+        v.addWidget(self.band_panel,1)
 
     def nova_ui(self,v):
         def track_source():
@@ -1740,12 +1768,77 @@ def check_exports(app,win,folder,k,song):
     require(flp.read_bytes()==b"fake project","Исходный FLP не изменён")
 
 
+def check_bandlink(win,k,folder):
+    from bandlink_panel import EditLinks, ReportDialog
+    win.goto(7)
+    p=win.band_panel
+    require(p.tid==k and not p.plan.isEnabled() and not p.href,"BandLink без адреса")
+    edit_links=EditLinks(p,win.s.band,k,"Тест")
+    edit_links.url.setText(bl.CABINET)
+    edit_links.save()
+    require(not win.s.band.url(k),"Блокировка адреса кабинета")
+    edit_links.url.setText("band.link/studio-test")
+    edit_links.upc.setText("036000291452")
+    edit_links.phase.setCurrentIndex(1)
+    edit_links.aliases["VK"].setText("bnd.lc/test-vk")
+    edit_links.save()
+    p.reload()
+    require(p.href=="https://band.link/studio-test" and p.plan.isEnabled(),"Основная ссылка")
+    p.channel.setCurrentText("VK")
+    require(p.href=="https://bnd.lc/test-vk" and "Сохрани" in p.body.toPlainText(),"Кампания и пресейв")
+    qr=QImage.fromData(p.png,"PNG")
+    require(qr.width()==qr.height() and qr.width()>=300 and not qr.isNull(),"QR для слушателей")
+    require(p.png==bl.qr_png("https://bnd.lc/test-vk"),"Адрес кампании в QR")
+    p.plan_post()
+    p.plan_post()
+    require(win.s.one("SELECT count(*) FROM event WHERE tid=? AND channel='VK'",k)[0]==1,"Черновик без дублей")
+    require(win.s.one("SELECT body FROM event WHERE tid=? AND channel='VK'",k)[0].endswith(p.href),"План с кампанией")
+    data="Дата;Просмотры;Клики;Пресейвы\nДень 1;12;4;1\nДень 2;6;2;0".encode("utf-8-sig")
+    report=ReportDialog(p,win.s.band,k,"Тест",data)
+    report.label.setText("Проверка")
+    require(report.save_button.isEnabled(),"Сопоставление столбцов BandLink")
+    report.store()
+    p.refresh_reports()
+    require(p.stats.rowCount()==1 and p.stats.item(0,1).text()=="18","Отчёт в интерфейсе")
+    other=win.s.add("Тест разделения треков")
+    win.load_track(other)
+    win.goto(7)
+    require(not p.href and not p.png and not p.stats.rowCount(),"Другой проект без данных BandLink")
+    win.goto(5)
+    for i in range(win.events.rowCount()):
+        if win.events.item(i,2).text().strip()=="VK":
+            win.events.selectRow(i)
+            break
+    win.body.setPlainText("Текст")
+    win.insert_bandlink()
+    win.insert_bandlink()
+    require(win.body.toPlainText().count("https://bnd.lc/test-vk")==1,"Ссылка проекта выбранного события")
+    win.load_track(k)
+    win.goto(7)
+    require(p.href=="https://band.link/studio-test" and p.stats.rowCount()==1,"Возврат к проекту")
+    path=folder/"bandlink.zip"
+    win.s.backup(path,k)
+    with zipfile.ZipFile(path) as z:
+        payload=json.loads(z.read("bandlink.json"))
+        require(payload["aliases"]["VK"]=="https://bnd.lc/test-vk" and payload["reports"][0]["clicks"]==6,
+                "Экспорт данных BandLink")
+    path=folder/"bandlink-db.zip"
+    win.s.backup(path)
+    with zipfile.ZipFile(path) as z:
+        db_path=z.extract("studio.sqlite3",folder/"reopen")
+    reopened=Store(Path(db_path).parent)
+    require(reopened.band.get(k)["upc"]=="036000291452" and reopened.band.url(k,"VK")==payload["aliases"]["VK"],
+            "Повторное открытие данных BandLink")
+    reopened.db.close()
+    win.s.put("DELETE FROM track WHERE id=?",other)
+
+
 def checks(app):
     with tempfile.TemporaryDirectory(prefix="iw-test-",ignore_cleanup_errors=True) as temp:
         folder=Path(temp)
         s=Store(folder/"Тест музыки")
         win=Studio(s)
-        require(win.stack.count()==9 and win.tid is None,"Первый запуск")
+        require(win.stack.count()==10 and win.tid is None,"Первый запуск")
         k=s.add("Демо")
         win.load_track(k)
         win.lyrics.setPlainText("Первая строка")
@@ -1756,7 +1849,7 @@ def checks(app):
         require(s.one("SELECT lyrics FROM revision WHERE tid=?",k)[0]=="Первая строка","История версий")
         win.search.setText("ВТОРАЯ")
         require(win.library.rowCount()==1,"Поиск по кириллице")
-        for i in range(9):
+        for i in range(10):
             win.goto(i)
             require(win.stack.currentIndex()==i,"Раздел "+str(i))
         check_nova(win,k)
@@ -1764,6 +1857,7 @@ def checks(app):
         win.body.setPlainText("Тестовый анонс")
         win.save_event()
         require(win.events.rowCount()==1,"Календарь")
+        check_bandlink(win,k,folder)
         csvdata="Период;Трек;Площадка;Прослушивания;Сумма;Валюта\n2026-01;Демо;A;20;3,25;RUB\n2026-01;Демо;A;5;1;RUB\n"
         data=parse_csv(csvdata.encode("utf-8-sig"))
         require(data[0][3:5]==(25,"4.25"),"Расчёт роялти")

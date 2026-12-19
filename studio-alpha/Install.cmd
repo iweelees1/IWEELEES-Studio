@@ -6,7 +6,9 @@ set "IW_FILE=%~dp0IWEELEES_Studio.py"
 if not exist "%IW_FILE%" goto :missing
 if not exist "%~dp0studio_logic.py" goto :missing
 if not exist "%~dp0nova_panel.py" goto :missing
-echo IWEELEES STUDIO   /   0.2.0   /   Windows x64
+if not exist "%~dp0bandlink_core.py" goto :missing
+if not exist "%~dp0bandlink_panel.py" goto :missing
+echo IWEELEES STUDIO   /   0.3.0   /   Windows x64
 echo.
 set "IW_TRIED="
 :locate
