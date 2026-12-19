@@ -30,4 +30,4 @@ jobs:
         run: |
           python -I -m pip install --only-binary=:all: -r studio-alpha/requirements.txt
       - name: Exercise desktop layouts with temporary projects
-        run: python -I -X utf8 -u tests/design_windows.py --preview
+        run: python -I -X utf8 -u tests/design_windows.py
