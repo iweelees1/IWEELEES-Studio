@@ -233,6 +233,7 @@ def table(names):
     t.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
     t.setSelectionMode(QAbstractItemView.SelectionMode.SingleSelection)
     t.setShowGrid(False)
+    t.setWordWrap(False)
     t.verticalHeader().hide()
     t.verticalHeader().setDefaultSectionSize(46)
     t.setMinimumHeight(106)
@@ -592,7 +593,7 @@ class Studio(QMainWindow):
         self.work.addWidget(self.stack,1)
         self.nav=[]
         self.groups=[]
-        self.names=["Студия","Проект","Аудио","Обложка","Сниппет","План","FreshTunes","BandLink","Nova AI","Настройки"]
+        self.names=["Главная","Проект","Аудио","Обложка","Сниппет","План","FreshTunes","BandLink","Nova AI","Настройки"]
         builders=[self.home_ui,self.track_ui,self.music_ui,self.cover_ui,self.video_ui,self.plan_ui,
                   self.report_ui,self.band_ui,self.nova_ui,self.options_ui]
         for i,fn in enumerate(builders):
@@ -630,7 +631,7 @@ class Studio(QMainWindow):
         self.reminder.timeout.connect(self.due_check)
         self.reminder.start()
         self.shortcut=QShortcut(QKeySequence("Ctrl+S"),self)
-        self.shortcut.activated.connect(self.save)
+        self.shortcut.activated.connect(self.save_active)
         self.findshortcut=QShortcut(QKeySequence("Ctrl+F"),self)
         self.findshortcut.activated.connect(self.find)
         self.search.textChanged.connect(self.refresh_home)
@@ -663,10 +664,10 @@ class Studio(QMainWindow):
         self.hero.layout().setSpacing(6 if low else 9)
         self.main_art.setVisible(not narrow and not low and self.has_art)
         self.main_info.setMaximumWidth(round(self.width()*.4))
+        self.writing.setHandleWidth(16 if narrow else 22)
         self.main_title.setMaximumWidth(round(self.width()*.45))
         self.project_hint.setVisible(not narrow)
-        self.nav[0].setText("Главная")
-        self.create_btn.setVisible(not (self.stack.currentIndex()==0 and not self.tid and self.welcome.isVisible()))
+        self.create_btn.setVisible(self.stack.currentIndex()!=0 or self.welcome.isHidden())
 
     def resizeEvent(self,event):
         super().resizeEvent(event)
@@ -707,7 +708,7 @@ class Studio(QMainWindow):
             self.band_panel.bind(self.tid)
         if i==8 and not TEST:
             self.nova_panel.probe()
-        self.head.setText(self.names[i])
+        self.head.setText("Студия" if i==0 else self.names[i])
         self.stack.setCurrentIndex(i)
         self.create_btn.setVisible(i!=0 or self.welcome.isHidden())
         self.current.setVisible(bool(self.tid) and i!=0)
@@ -771,7 +772,10 @@ class Studio(QMainWindow):
         v.addWidget(self.toolbar)
         self.library=table(["Проект","Этап","BPM","Версии аудио","Дата релиза"])
         self.library.setIconSize(QSize(30,30))
-        self.library.verticalHeader().setDefaultSectionSize(50)
+        self.stage_marks=[ui.dot(i) for i in range(len(STAGES))]
+        self.library.horizontalHeader().setSectionResizeMode(2,QHeaderView.ResizeMode.Fixed)
+        self.library.setColumnWidth(2,80)
+        self.library.verticalHeader().setDefaultSectionSize(48)
         self.library.itemActivated.connect(lambda item:self.pick_project())
         self.library.itemSelectionChanged.connect(self.selection_changed)
         v.addWidget(self.library,1)
@@ -798,7 +802,9 @@ class Studio(QMainWindow):
             desc_box.addWidget(label(desc,"muted",True))
             action=button(command,fn)
             action.setMinimumWidth(162)
-            first.addLayout(uirow(pic,desc_box,None,action))
+            option=uirow(pic,desc_box,action)
+            option.setStretch(1,1)
+            first.addLayout(option)
         first.addStretch()
         v.addWidget(self.welcome,1)
         self.project_footer=QWidget()
@@ -808,7 +814,9 @@ class Studio(QMainWindow):
         column(self.project_footer).addLayout(uirow(self.project_hint,None,self.archive_project,self.open_project))
         v.addWidget(self.project_footer)
         self.due=ui.ShortLabel()
-        v.addLayout(uirow(button("План",lambda:self.goto(5),"flat","plan"),self.due))
+        line=uirow(button("План",lambda:self.goto(5),"flat","plan"),self.due)
+        line.setStretch(1,1)
+        v.addLayout(line)
 
     def clear_filter(self):
         if self.search.text():
@@ -882,11 +890,14 @@ class Studio(QMainWindow):
             if shade not in covers:
                 covers[shade]=QIcon(ui.sleeve(shade))
             self.library.item(i,0).setIcon(covers[shade])
+            self.library.item(i,1).setIcon(self.stage_marks[row["stage"]])
             if row["id"]==self.tid:
                 self.library.selectRow(i)
         self.library.blockSignals(False)
         self.count.setText(str(len(rows)))
         self.project_heading.setText("Архив" if archived else "Проекты")
+        self.archive.setText("К проектам" if archived else "Архив")
+        self.archive.setToolTip("Вернуться к активным проектам" if archived else "Показать архивные проекты")
         self.archive_project.setText("Восстановить" if archived else "В архив")
         self.toolbar.setVisible(not first or self.search.hasFocus() or bool(text))
         self.welcome.setVisible(first)
@@ -1013,7 +1024,6 @@ class Studio(QMainWindow):
         right.addWidget(self.notes,1)
         self.writing=QSplitter(Qt.Orientation.Horizontal)
         self.writing.setChildrenCollapsible(False)
-        self.writing.setHandleWidth(10)
         self.writing.addWidget(words)
         self.writing.addWidget(self.note_area)
         self.writing.setSizes([640,390])
@@ -1072,6 +1082,8 @@ class Studio(QMainWindow):
             w.setText(r[k] if r else "")
         self.bpm.setValue(r["bpm"] if r else 0)
         self.stage.setCurrentIndex(r["stage"] if r else 0)
+        for box in (self.title,self.genre,self.ton,self.isrc,self.pub):
+            box.setCursorPosition(0)
         self.lyrics.setPlainText(r["lyrics"] if r else "")
         self.notes.setPlainText(r["notes"] if r else "")
         self.fl_state(r["flp"] if r else "")
@@ -1567,7 +1579,7 @@ class Studio(QMainWindow):
     def cover_ui(self,v):
         self.art=label("")
         self.art.setFixedSize(330,330)
-        self.photo_name=label("Авторский фон","muted",True)
+        self.photo_name=ui.ShortLabel("muted","Авторский фон")
         self.tint=combo([p[0] for p in PALETTES])
         self.zoom=slide(100,300,100)
         self.panx=slide(-100,100,0)
@@ -1605,7 +1617,7 @@ class Studio(QMainWindow):
         editor.setSpacing(24)
         frame.addLayout(editor)
         v.addWidget(card)
-        self.active_art=label("","muted",True)
+        self.active_art=ui.ShortLabel()
         v.addWidget(self.active_art)
         v.addLayout(uirow(button("Папка обложек",self.cover_folder,"","folder"),None,
                           button("К сниппету",lambda:self.goto(4),"","video"),
@@ -1671,6 +1683,7 @@ class Studio(QMainWindow):
         self.length.setValue(15)
         self.make_btn=button("Экспорт MP4",self.render_video,"main","video")
         self.track_audio.currentIndexChanged.connect(self.clip_state)
+        self.track_audio.setPlaceholderText("Нет аудиоверсии")
         self.offset.setSuffix(" сек.")
         self.length.setSuffix(" сек.")
         f=QFormLayout()
@@ -1755,41 +1768,117 @@ class Studio(QMainWindow):
         proc.start(args[0],args[1:])
 
 
+    def save_active(self):
+        if self.stack.currentIndex()==5:
+            self.save_event()
+        else:
+            self.save()
+
     def plan_ui(self,v):
         self.events=table(["Когда","Трек","Площадка","Текст","Статус"])
         self.events.setMinimumHeight(130)
         self.events.itemSelectionChanged.connect(self.read_event)
         self.when=QDateTimeEdit(QDateTime.currentDateTime().addSecs(3600))
         self.when.setDisplayFormat("dd.MM.yyyy HH:mm")
+        self.when.setAccessibleName("Дата и время по местному времени")
         self.when.setCalendarPopup(True)
         self.where=combo(CHANNELS)
         self.dest=edit("Канал или группа")
         self.body=QPlainTextEdit()
         self.body.setPlaceholderText("Черновик поста или задача для открытого трека")
-        self.body.setMaximumHeight(120)
-        v.addWidget(label("Сроки по местному времени. Напоминания видны в открытой студии. Публикация вручную.","muted",True))
+        self.body.setMinimumHeight(94)
+        self.body.setMaximumHeight(170)
+        self.event_id=None
+        self.drafts={}
+        self.draft_key=None
+        self.draft_loading=False
+        self.draft_title=ui.ShortLabel("field")
+        self.draft_status=label("","hint")
+        self.complete=button("Выполнено",self.done_event)
+        self.copy_post=button("Скопировать",self.copy_body,"","copy")
+        self.save_post=button("Сохранить",self.save_event,"main","save","Сохранить в план  ·  Ctrl+S")
+        self.add_url=button("BandLink",self.insert_bandlink,"","link","Вставить ссылку для выбранной площадки")
+        self.body.textChanged.connect(self.mark_event)
+        self.when.dateTimeChanged.connect(self.mark_event)
+        self.where.currentIndexChanged.connect(self.mark_event)
+        self.dest.textChanged.connect(self.mark_event)
+        v.addLayout(uirow(label("Местное время. Напоминания работают в открытой студии. Публикация вручную.","muted",True),
+                          None,button("Новая запись",self.new_event,"","plus")))
         v.addWidget(self.events,1)
-        v.addLayout(uirow(self.when,self.where,self.dest))
-        v.addWidget(self.body)
-        v.addLayout(uirow(button("Новый",self.blank_event),button("+ BandLink",self.insert_bandlink),
-                          button("Скопировать",self.copy_body),
-                          button("Выполнено / вернуть",self.done_event),None,button("Сохранить",self.save_event,"main")))
+        editor,compose=panel(10,14)
+        compose.addLayout(uirow(self.draft_title,self.draft_status))
+        compose.addLayout(uirow(self.when,self.where,self.dest))
+        compose.addWidget(self.body)
+        compose.addLayout(uirow(self.add_url,self.copy_post,None,self.complete,self.save_post))
+        v.addWidget(editor)
+
+    def new_event(self):
+        if self.draft_key==(self.tid,None) and self.draft_key in self.drafts:
+            if not yes(self,"Очистить несохранённый текст новой записи?"):
+                return
+            self.drafts.pop(self.draft_key,None)
+        self.blank_event()
+        self.body.setFocus()
+
+    def event_values(self):
+        return (self.when.dateTime().toString("yyyy-MM-dd HH:mm"),self.where.currentText(),
+                self.dest.text(),self.body.toPlainText())
+
+    def mark_event(self,*_):
+        if self.draft_loading or self.draft_key is None:
+            return
+        values=self.event_values()
+        if values==self.original_event or (not self.event_id and not values[2].strip() and not values[3].strip()):
+            self.drafts.pop(self.draft_key,None)
+        else:
+            self.drafts[self.draft_key]=values
+        self.draft_status.setText("Не сохранено" if self.draft_key in self.drafts else "")
+        self.copy_post.setEnabled(bool(values[3]))
+        self.save_post.setEnabled(bool(self.draft_key[0] and values[3].strip()))
+        self.add_url.setEnabled(bool(getattr(self,"event_linked",False)))
+        self.add_url.setToolTip("Вставить ссылку для выбранной площадки" if self.add_url.isEnabled()
+                                else "Сначала привяжи страницу трека в разделе BandLink")
+
+    def load_event(self,e):
+        self.draft_loading=True
+        self.event_id=e["id"] if e else None
+        track=e["tid"] if e else self.tid
+        self.draft_key=(track,self.event_id)
+        self.event_linked=bool(track and self.s.band.url(track))
+        title=self.s.one("SELECT title FROM track WHERE id=?",track)
+        self.draft_title.setText((("Запись" if e else "Новая запись")+"   /   "+title[0])
+                                 if title else "Открой проект для новой записи")
+        self.original_event=((e["due"],e["channel"],e["target"],e["body"]) if e else
+                             (QDateTime.currentDateTime().addSecs(3600).toString("yyyy-MM-dd HH:mm"),CHANNELS[0],"",""))
+        due,channel,target,body=self.drafts.get(self.draft_key,self.original_event)
+        self.when.setDateTime(QDateTime.fromString(due,"yyyy-MM-dd HH:mm"))
+        self.where.setCurrentText(channel)
+        self.dest.setText(target)
+        self.body.setPlainText(body)
+        self.complete.setVisible(bool(e))
+        self.complete.setText("Вернуть в план" if e and e["done"] else "Выполнено")
+        for w in (self.when,self.where,self.dest,self.body):
+            w.setEnabled(bool(track))
+        self.draft_loading=False
+        self.mark_event()
 
     def blank_event(self):
         self.events.clearSelection()
         self.events.setCurrentCell(-1,-1)
-        self.event_id=None
-        self.when.setDateTime(QDateTime.currentDateTime().addSecs(3600))
-        self.body.clear()
-        self.dest.clear()
-        self.where.setCurrentIndex(0)
+        self.load_event(None)
+
     def refresh_plan(self):
         rows=self.s.rows("SELECT e.*,t.title FROM event e JOIN track t ON t.id=e.tid ORDER BY e.done,e.due")
         self.events.blockSignals(True)
         fill(self.events,[(e["id"],[e["due"],e["title"],e["channel"]+" "+e["target"],
-              e["body"].splitlines()[0],"Готово" if e["done"] else "В плане"]) for e in rows])
+              e["body"].partition("\n")[0],"Готово" if e["done"] else "В плане"]) for e in rows])
         self.events.blockSignals(False)
-        self.blank_event()
+        restore=next((i for i,e in enumerate(rows) if e["tid"]==self.tid and
+                      (e["tid"],e["id"])==self.draft_key and self.draft_key in self.drafts),None)
+        if restore is None:
+            self.blank_event()
+        else:
+            self.events.selectRow(restore)
         self.due_check()
     def due_check(self):
         date=dt.datetime.now().strftime("%Y-%m-%d %H:%M")
@@ -1800,11 +1889,8 @@ class Studio(QMainWindow):
     def read_event(self):
         e=self.s.one("SELECT * FROM event WHERE id=?",selected(self.events))
         if e:
-            self.event_id=e["id"]
-            self.when.setDateTime(QDateTime.fromString(e["due"],"yyyy-MM-dd HH:mm"))
-            self.where.setCurrentText(e["channel"])
-            self.dest.setText(e["target"])
-            self.body.setPlainText(e["body"])
+            self.load_event(e)
+
     def save_event(self):
         if not self.body.toPlainText().strip():
             return warn(self,"Заполни текст.")
@@ -1816,7 +1902,9 @@ class Studio(QMainWindow):
             self.s.put("INSERT INTO event(due,channel,target,body,tid) VALUES(?,?,?,?,?)",*values,self.tid)
         else:
             return warn(self,"Открой трек для новой задачи.")
+        self.drafts.pop(self.draft_key,None)
         self.refresh_plan()
+        self.status.setText("В плане")
     def insert_bandlink(self):
         tid=self.tid
         if self.event_id:
@@ -2037,6 +2125,8 @@ class Studio(QMainWindow):
                 return event.ignore()
             self.export_scan=None
         if self.nova_panel.client.op=="pull" and not yes(self,"Остановить ожидание загрузки модели и закрыть студию?"):
+            return event.ignore()
+        if self.drafts and not TEST and not yes(self,"В плане есть несохранённые черновики. Закрыть студию и потерять эти изменения?"):
             return event.ignore()
         self.player.stop()
         self.cancel_meter()

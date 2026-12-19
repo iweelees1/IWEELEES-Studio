@@ -37,6 +37,7 @@ QLabel#field {color:#c4c2d3;font:600 9pt "Segoe UI";}
 QLabel#hint {color:@light;font:600 10pt "Segoe UI";}
 QLabel#count {background:@soft;color:@light;font:600 9pt "Segoe UI";border-radius:9px;padding:2px 8px;}
 QLabel#invalid {color:#ffaeaa;font:600 9pt "Segoe UI";}
+QLabel#muted:disabled,QLabel#field:disabled,QLabel#hint:disabled {color:#888698;}
 QPushButton {background:#23232f;color:#e8e7f2;padding:8px 12px;min-height:18px;border:1px solid #373745;border-radius:9px;}
 QPushButton:hover {background:#313142;border-color:#68647d;color:#fff;}
 QPushButton:pressed {background:#181824;}
@@ -45,7 +46,7 @@ QPushButton#main, QPushButton#play {background:qlineargradient(x1:0,y1:0,x2:1,y2
     border:1px solid @edge;color:#fff;font-weight:600;}
 QPushButton#main:hover, QPushButton#play:hover {background:@base;border-color:@light;}
 QPushButton#main:pressed, QPushButton#play:pressed {background:@deep;}
-QPushButton#play {border-radius:19px;padding:0;}
+QPushButton#play {border-radius:13px;padding:0;}
 QPushButton#flat,QPushButton#ghost {background:transparent;border-color:transparent;color:#c1bfd2;}
 QPushButton#flat {padding:4px 7px;text-align:left;}
 QPushButton#flat:hover,QPushButton#ghost:hover {background:#23232e;color:white;border-color:#33333f;}
@@ -85,6 +86,7 @@ QSlider::sub-page:horizontal {background:@edge;border-radius:2px;}
 QSlider::handle:horizontal {width:12px;margin:-4px 0;border-radius:6px;background:#f4f3ff;}
 QSlider::handle:horizontal:hover {background:@light;}
 QSlider::handle:horizontal:disabled {background:#666579;}
+QSlider::sub-page:horizontal:disabled {background:#4a495d;}
 QProgressBar {border:none;background:#373347;border-radius:3px;max-height:6px;}
 QProgressBar::chunk {background:@edge;border-radius:3px;}
 QScrollArea {border:0;}
@@ -94,7 +96,8 @@ QScrollBar::handle {background:#444454;border:3px solid transparent;border-radiu
 QScrollBar::handle:hover {background:#77778b;}
 QScrollBar::add-line,QScrollBar::sub-line {width:0;height:0;}
 QScrollBar::add-page,QScrollBar::sub-page {background:transparent;}
-QSplitter::handle {background:#282639;}
+QSplitter::handle {background:transparent;}
+QSplitter::handle:hover {background:#38364a;border-radius:4px;}
 QToolTip {background:#272735;color:#f4f3fa;padding:6px;border:1px solid #585872;}
 QPushButton:focus,QPushButton#nav:focus,QPushButton#ghost:focus,QPushButton#flat:focus,QPushButton#main:focus,
 QPushButton#link:focus,QPushButton#play:focus,QTableWidget:focus,QListWidget:focus,QPlainTextEdit:focus,QLineEdit:focus,
@@ -314,6 +317,12 @@ class Banner(QFrame):
         p.drawPath(cut)
         p.end()
         return canvas
+
+
+def dot(index):
+    shade=("#a4a2c3","#789aff","#ff9478","#be94ff","#66cce7","#97d66f","#f2c16c","#61dfc7")[index]
+    return QIcon(raster('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 10 10">'
+                        f'<circle r="4" cx="5" cy="5" fill="{shade}"/></svg>',10))
 
 
 def sleeve(key, n=72):
