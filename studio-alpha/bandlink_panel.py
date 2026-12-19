@@ -12,6 +12,7 @@ from PySide6.QtWidgets import (QAbstractItemView, QApplication, QCheckBox, QComb
     QTableWidget, QTableWidgetItem, QVBoxLayout, QWidget)
 
 import bandlink_core as bl
+import studio_ui as ui
 
 
 def note(text="", style="muted"):
@@ -28,6 +29,15 @@ def button(title, fn, primary=False):
     if primary:
         w.setObjectName("main")
     w.setCursor(Qt.CursorShape.PointingHandCursor)
+    if title in ("Открыть","Кабинет BandLink"):
+        w.setObjectName("link")
+        ui.decorate(w,"external","Открыть в браузере")
+    elif title.startswith("Копировать"):
+        ui.decorate(w,"copy")
+    elif title=="В план":
+        ui.decorate(w,"plan")
+    elif title=="Привязать страницу":
+        ui.decorate(w,"link")
     w.clicked.connect(lambda checked=False: fn())
     return w
 
@@ -64,7 +74,7 @@ class EditLinks(QDialog):
         super().__init__(parent)
         self.links, self.tid = links, tid
         self.setWindowTitle("BandLink  /  " + title[:60])
-        self.resize(660, 510)
+        self.resize(685, 580)
         data = links.get(tid)
         layout = QVBoxLayout(self)
         layout.setContentsMargins(20, 18, 20, 18)
@@ -216,6 +226,9 @@ class BandPanel(QWidget):
         block.setContentsMargins(15,14,15,14)
         self.address=field()
         self.address.setReadOnly(True)
+        self.address.setObjectName("address")
+        self.address.setAccessibleName("Ссылка для слушателей")
+        self.address.setPlaceholderText("https://band.link/…")
         self.channel=QComboBox()
         self.channel.addItems(bl.CHANNELS)
         self.channel.currentIndexChanged.connect(self.render)
@@ -252,6 +265,8 @@ class BandPanel(QWidget):
         self.stats.setHorizontalHeaderLabels(["Период / кампания",*bl.METRICS])
         self.stats.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeMode.Stretch)
         self.stats.verticalHeader().hide()
+        self.stats.verticalHeader().setDefaultSectionSize(42)
+        self.stats.setShowGrid(False)
         self.stats.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
         self.stats.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
         self.stats.setSelectionMode(QAbstractItemView.SelectionMode.SingleSelection)
@@ -308,7 +323,8 @@ class BandPanel(QWidget):
         self.body.clear()
         self.address.clear()
         self.kind.clear()
-        self.info.setText("Нажми «Привязать страницу» и вставь ссылку для слушателей из BandLink.")
+        self.info.setText("В кабинете создай страницу релиза или пресейва. Скопируй ссылку для слушателей "
+                          "и нажми «Привязать страницу». Здесь появятся анонс и QR-код.")
         channel=self.channel.currentText()
         data=self.links.get(self.tid)
         if self.track and data["url"]:
@@ -330,6 +346,8 @@ class BandPanel(QWidget):
                 self.info.setText(str(exc))
         for item in (self.open_button,self.copy_link,self.copy_post,self.when,self.plan):
             item.setEnabled(bool(self.href))
+        for w in (self.channel,self.address,self.open_button,self.copy_link,self.copy_post,self.save_qr,self.when,self.plan,self.body):
+            w.setVisible(bool(self.href))
         self.qr.setVisible(bool(self.png))
         self.save_qr.setEnabled(bool(self.png))
 

@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""IWEELEES STUDIO 0.3.0 • локальная сборка и настольная студия.
+"""IWEELEES STUDIO 0.4.0 • локальная сборка и настольная студия.
 Без аргументов исходник собирает Windows-установщик. --run запускает из исходников.
 --self-test проверяет интерфейс и данные во временной папке.
 """
@@ -24,7 +24,7 @@ from contextlib import closing
 from decimal import Decimal, InvalidOperation
 from pathlib import Path
 
-VERSION = "0.3.0"
+VERSION = "0.4.0"
 ARTIST = "IWEELEES"
 PRODUCT = "IWEELEES STUDIO"
 SETUP = "IWEELEES_STUDIO_Setup.exe"
@@ -58,7 +58,7 @@ def build():
         py = str(root / "env" / "Scripts" / "python.exe")
         appfile = root / "studio.py"
         shutil.copyfile(src, appfile)
-        for name in ("studio_logic.py", "nova_panel.py", "bandlink_core.py", "bandlink_panel.py"):
+        for name in ("studio_logic.py", "nova_panel.py", "bandlink_core.py", "bandlink_panel.py", "studio_ui.py"):
             shutil.copyfile(src.with_name(name), root / name)
         def call(*args):
             try:
@@ -72,10 +72,10 @@ def build():
         call(py, "-I", "-m", "pip", "--isolated", "install", "--index-url", "https://pypi.org/simple",
              "--only-binary=:all:", "--disable-pip-version-check", *REQ)
         print("2/4  Проверка исходников", flush=True)
-        call(py, "-I", appfile, "--self-test")
+        call(py, "-I", appfile, "--self-test", "--build-icon")
         print("3/4  Упаковка приложения", flush=True)
         call(py, "-I", "-m", "PyInstaller", "--paths", root, "--onefile", "--windowed", "--noupx", "--noconfirm",
-             "--name", Path(SETUP).stem, "--collect-all", "imageio_ffmpeg", "--copy-metadata", "segno", "--exclude-module", "tkinter",
+             "--icon", root / "studio.ico", "--name", Path(SETUP).stem, "--collect-all", "imageio_ffmpeg", "--copy-metadata", "segno", "--exclude-module", "tkinter",
              "--exclude-module", "PySide6.QtWebEngineCore", "--exclude-module", "PySide6.QtWebEngineWidgets",
              appfile)
         built = root / "dist" / SETUP
@@ -107,14 +107,14 @@ if __name__ == "__main__" and not FROZEN and not TEST and "--run" not in sys.arg
 if TEST:
     os.environ["QT_QPA_PLATFORM"] = "offscreen"
 from PySide6.QtCore import (Qt, QUrl, QDate, QDateTime, QFile, QIODevice, QSaveFile, QLockFile,
-    QProcess, QStandardPaths, QTimer, QBuffer, QByteArray, QRect, QThread, Signal)
+    QProcess, QStandardPaths, QTimer, QBuffer, QByteArray, QRect, QThread, Signal, QSize)
 from PySide6.QtGui import (QColor, QPainter, QLinearGradient, QPen, QFont, QFontMetrics, QPixmap,
     QImage, QImageReader, QIcon, QDesktopServices, QKeySequence, QShortcut, QTextCursor)
 from PySide6.QtWidgets import (QApplication, QWidget, QMainWindow, QDialog, QLabel, QPushButton, QFrame,
     QHBoxLayout, QVBoxLayout, QGridLayout, QFormLayout, QStackedWidget, QLineEdit, QPlainTextEdit,
     QComboBox, QSpinBox, QSlider, QCheckBox, QFileDialog, QInputDialog, QMessageBox, QListWidget,
     QListWidgetItem, QProgressBar, QScrollArea, QDateEdit, QDateTimeEdit, QSplitter, QSizePolicy,
-    QAbstractItemView, QTableWidget, QTableWidgetItem, QHeaderView)
+    QAbstractItemView, QTableWidget, QTableWidgetItem, QHeaderView, QMenu)
 from PySide6.QtMultimedia import QMediaPlayer, QAudioOutput
 import imageio_ffmpeg
 
@@ -124,6 +124,7 @@ import studio_logic as core
 from nova_panel import NovaPanel
 import bandlink_core as bl
 from bandlink_panel import BandPanel
+import studio_ui as ui
 
 STAGES = ["Идея","Аранжировка","Запись","Сведение","Мастеринг","Готов к релизу","На модерации","Выпущен"]
 CHANNELS = ["Задача","Релиз",*bl.CHANNELS]
@@ -133,43 +134,32 @@ PALETTES = [
     ("Плёнка", "#2a0e1a","#cb432e","#ffd4a3"),
     ("Индиго", "#080f29","#2342ae","#d6d6ff"),
     ("Графит", "#07070a","#43434a","#e8ebf2")]
-STYLE = """
-QWidget { background:#101018; color:#f1eff8; font:10pt 'Segoe UI'; }
-QFrame#side {background:#171624; border-right:1px solid #2b293b;}
-QFrame#player {background:#1b1929; border-top:1px solid #39344b;}
-QFrame#panel {background:#1c1b2a; border:1px solid #302e43; border-radius:14px;}
-QLabel, QCheckBox { background:transparent; }
-QLabel#h1 {font:700 19pt 'Segoe UI';}
-QLabel#h2 {font:600 12pt 'Segoe UI';}
-QLabel#brand {font:800 15pt 'Segoe UI'; color:#cdb6ff; letter-spacing:2px;}
-QLabel#muted {color:#ada9c6; font:9pt 'Segoe UI';}
-QLabel#hint {color:#c5b4ff; font:600 10pt 'Segoe UI';}
-QPushButton {background:#29263c; color:#efebff; padding:9px 13px; border:1px solid #383450; border-radius:8px;}
-QPushButton:hover {background:#403657; border-color:#8165bf;}
-QPushButton:pressed {background:#4d3783;}
-QPushButton:disabled {color:#9893a7; background:#24222e;}
-QPushButton#main {background:#7750d7; color:white; border:1px solid #926cea; font-weight:600;}
-QPushButton#main:hover {background:#8965e8;}
-QPushButton#nav {background:transparent; border:none; text-align:left; padding:9px 12px; color:#bab6ce;}
-QPushButton#nav:hover {background:#242037;}
-QPushButton#nav:checked {background:#392863; color:#f3edff; font-weight:600;}
-QPushButton:focus, QPlainTextEdit:focus, QLineEdit:focus, QComboBox:focus {border:1px solid #ae8bff;}
-QLineEdit,QPlainTextEdit,QSpinBox,QDateEdit,QDateTimeEdit,QComboBox {
-    background:#1e1d2d; padding:8px; border-radius:7px; border:1px solid #38354e; selection-background-color:#614695;}
-QComboBox QAbstractItemView {background:#241f37; selection-background-color:#584188;}
-QListWidget,QTableWidget {background:#181723; border:1px solid #302d43; border-radius:10px; outline:0; padding:4px;}
-QListWidget::item,QTableWidget::item {padding:8px; border-radius:6px;}
-QListWidget::item:selected,QTableWidget::item:selected {background:#3a2d5d;color:white;}
-QHeaderView::section {background:#242138; color:#cac1e4; padding:9px; border:0;}
-QSlider::groove:horizontal {background:#413b5c; height:5px; border-radius:2px;}
-QSlider::sub-page:horizontal {background:#a080f9; border-radius:2px;}
-QSlider::handle:horizontal {width:13px; margin:-4px 0; border-radius:6px; background:#e5dcff;}
-QProgressBar {border:none; background:#37314c; border-radius:3px; max-height:6px;}
-QProgressBar::chunk {background:#a787ff;border-radius:3px;}
-QScrollArea {border:0;}
-QSplitter::handle {background:#282639;}
-QToolTip {background:#312b4a; padding:6px; border:1px solid #8474b2;}
-"""
+STYLE = ui.stylesheet()
+
+
+def panel(gap=10,pad=16):
+    w=QFrame()
+    w.setObjectName("panel")
+    return w,column(w,gap,pad)
+
+
+def field_box(name,widget):
+    layout=QVBoxLayout()
+    layout.setSpacing(5)
+    layout.addWidget(label(name,"field"))
+    layout.addWidget(widget)
+    widget.setAccessibleName(name)
+    return layout
+
+
+def brand():
+    layout=QVBoxLayout()
+    layout.setSpacing(0)
+    layout.addWidget(label("IWEELEES","brand"))
+    layout.addWidget(label("STUDIO","caption"))
+    return layout
+
+
 def uirow(*items):
     box=QHBoxLayout()
     box.setSpacing(9)
@@ -196,11 +186,15 @@ def label(s, name="", wrap=False):
     w.setWordWrap(wrap)
     return w
 
-def button(name, fn, style=""):
+def button(name, fn, style="", symbol="", tip=""):
     b=QPushButton(name)
     b.setObjectName(style)
     b.setCursor(Qt.CursorShape.PointingHandCursor)
     b.clicked.connect(lambda checked=False: fn())
+    if symbol:
+        ui.decorate(b,symbol,tip,19 if style=="nav" else 16)
+    elif tip:
+        b.setToolTip(tip)
     return b
 
 def edit(placeholder=""):
@@ -240,7 +234,11 @@ def table(names):
     t.setSelectionMode(QAbstractItemView.SelectionMode.SingleSelection)
     t.setShowGrid(False)
     t.verticalHeader().hide()
-    t.verticalHeader().setDefaultSectionSize(42)
+    t.verticalHeader().setDefaultSectionSize(46)
+    t.setMinimumHeight(106)
+    t.setMouseTracking(True)
+    t.setTabKeyNavigation(False)
+    t.horizontalHeader().setDefaultAlignment(Qt.AlignmentFlag.AlignLeft|Qt.AlignmentFlag.AlignVCenter)
     t.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeMode.Stretch)
     return t
 
@@ -444,6 +442,9 @@ class Store:
                     with closing(sqlite3.connect(bak)) as copy:
                         self.db.backup(copy)
                     z.write(bak,bak.name)
+                    logo=self.home/"studio-logo.png"
+                    if logo.is_file():
+                        z.write(logo,logo.name)
                     for p in (self.home/"Covers").glob("*.jpg"):
                         if p.is_file():
                             z.write(p,"Covers/"+p.name)
@@ -558,54 +559,68 @@ class Studio(QMainWindow):
         self.meter=None
         self.meter_cache={}
         self.setWindowTitle(PRODUCT+"   /   "+VERSION)
-        self.resize(1400,850)
+        self.resize(1440,900)
         self.setMinimumSize(920,620)
+        self.theme=self.s.get("accent")
+        if self.theme not in ui.THEMES:
+            self.theme=next(iter(ui.THEMES))
+        self.logo_file=self.s.home/"studio-logo.png"
         root=QWidget()
         self.setCentralWidget(root)
         base=column(root,0)
-        ui=QHBoxLayout()
-        ui.setSpacing(0)
-        base.addLayout(ui,1)
-        side=QFrame()
-        side.setObjectName("side")
-        side.setFixedWidth(192)
-        ui.addWidget(side)
-        rail=column(side,5,14)
-        rail.addSpacing(9)
-        rail.addWidget(label("IWEELEES","brand"))
-        rail.addWidget(label("S T U D I O    /    "+VERSION,"muted"))
-        rail.addSpacing(21)
+        shell=QHBoxLayout()
+        shell.setSpacing(0)
+        base.addLayout(shell,1)
+        self.side=QFrame()
+        self.side.setObjectName("side")
+        shell.addWidget(self.side)
+        self.rail=column(self.side,4,15)
+        self.logo=label("")
+        self.logo.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self.logo.setFixedSize(44,44)
+        self.rail.addLayout(uirow(self.logo,brand(),None))
         body=QWidget()
-        ui.addWidget(body,1)
-        work=column(body,14,19)
+        shell.addWidget(body,1)
+        self.work=column(body,18,26)
         self.head=label("","h1")
-        self.current=label("","hint")
-        self.current.setMaximumWidth(265)
+        self.current=button("",self.switch_project,"flat","track","Выбрать другой проект  ·  Ctrl+F")
+        self.current.setMaximumWidth(252)
         self.status=label("Локально","muted")
-        work.addLayout(uirow(self.head,None,self.current,self.status,button("+  Проект",self.new_track,"main")))
+        self.create_btn=button("Новый проект",self.new_track,"main","plus","Создать проект  ·  Ctrl+N")
+        self.work.addLayout(uirow(self.head,None,self.current,self.status,self.create_btn))
         self.stack=QStackedWidget()
-        work.addWidget(self.stack,1)
+        self.work.addWidget(self.stack,1)
         self.nav=[]
+        self.groups=[]
         self.names=["Студия","Проект","Аудио","Обложка","Сниппет","План","FreshTunes","BandLink","Nova AI","Настройки"]
         builders=[self.home_ui,self.track_ui,self.music_ui,self.cover_ui,self.video_ui,self.plan_ui,
                   self.report_ui,self.band_ui,self.nova_ui,self.options_ui]
         for i,fn in enumerate(builders):
-            if i==5:
-                rail.addSpacing(14)
+            if i in (0,5,8):
+                self.rail.addSpacing(8)
+                item=label({0:"СТУДИЯ",5:"РЕЛИЗ",8:"ПОМОЩНИК"}[i],"section")
+                self.groups.append(item)
+                self.rail.addWidget(item)
             if i==9:
-                rail.addStretch()
-            nav=button(self.names[i],lambda k=i:self.goto(k),"nav")
+                self.rail.addStretch()
+            nav=button(self.names[i],lambda k=i:self.goto(k),"nav",ui.NAV[i])
             nav.setCheckable(True)
-            rail.addWidget(nav)
+            self.rail.addWidget(nav)
             self.nav.append(nav)
             page=QWidget()
-            v=column(page)
+            v=column(page,14)
             fn(v)
             viewport=QScrollArea()
             viewport.setWidgetResizable(True)
             viewport.setWidget(page)
+            viewport.setFrameShape(QFrame.Shape.NoFrame)
             self.stack.addWidget(viewport)
         self.player_ui(base)
+        self.sync_logo()
+        self.set_accent(self.theme)
+        self.adapt()
+        self.newshortcut=QShortcut(QKeySequence("Ctrl+N"),self)
+        self.newshortcut.activated.connect(self.new_track)
         self.auto=QTimer(self)
         self.auto.setInterval(700)
         self.auto.setSingleShot(True)
@@ -624,6 +639,50 @@ class Studio(QMainWindow):
         self.load_track(latest[0] if latest else None)
         self.goto(0)
         self.due_check()
+
+    def adapt(self):
+        narrow=self.width()<1140
+        low=self.height()<735
+        self.side.setFixedWidth(178 if narrow else 214)
+        if self.logo.width()!=(35 if narrow else 44):
+            self.logo.setFixedSize(35 if narrow else 44,35 if narrow else 44)
+            self.sync_logo()
+        pad=10 if narrow or low else 16
+        self.rail.setContentsMargins(pad,pad+3,pad,pad)
+        self.rail.setSpacing(2 if low else 5)
+        for g in self.groups:
+            g.setVisible(not low)
+        margin=15 if narrow or low else 28
+        self.work.setContentsMargins(margin,margin-4,margin,margin-4)
+        self.work.setSpacing(12 if low else 18)
+        self.current.setMaximumWidth(155 if narrow else 252)
+        self.show_current(self.title.text())
+        self.current.setVisible(bool(self.tid) and self.stack.currentIndex()!=0)
+        self.playname.setFixedWidth(146 if narrow else 215)
+        self.hero.layout().setContentsMargins(18 if low else 24,14 if low else 23,20,14 if low else 23)
+        self.hero.layout().setSpacing(6 if low else 9)
+        self.main_art.setVisible(not narrow and not low and self.has_art)
+        self.main_info.setMaximumWidth(round(self.width()*.4))
+        self.main_title.setMaximumWidth(round(self.width()*.45))
+        self.project_hint.setVisible(not narrow)
+        self.nav[0].setText("Главная")
+        self.create_btn.setVisible(not (self.stack.currentIndex()==0 and not self.tid and self.welcome.isVisible()))
+
+    def resizeEvent(self,event):
+        super().resizeEvent(event)
+        if hasattr(self,"playname"):
+            self.adapt()
+
+    def switch_project(self):
+        self.find()
+        if self.stack.currentIndex()==0:
+            self.search.clear()
+            self.archive.setChecked(False)
+
+    def show_current(self,name):
+        self.current.setText(self.current.fontMetrics().elidedText(name,Qt.TextElideMode.ElideRight,
+            self.current.maximumWidth()-46).replace("&","&&"))
+        self.current.setToolTip(name+"  ·  Выбрать другой проект  ·  Ctrl+F")
 
     def goto(self,i):
         self.nav[self.stack.currentIndex()].setChecked(True)
@@ -650,63 +709,196 @@ class Studio(QMainWindow):
             self.nova_panel.probe()
         self.head.setText(self.names[i])
         self.stack.setCurrentIndex(i)
+        self.create_btn.setVisible(i!=0 or self.welcome.isHidden())
+        self.current.setVisible(bool(self.tid) and i!=0)
+        if not self.dirty:
+            self.status.setText("Локально")
         for j,b in enumerate(self.nav):
             b.setChecked(i==j)
 
     def find(self):
         self.goto(0)
+        if self.stack.currentIndex()!=0:
+            return
+        self.toolbar.show()
         self.search.setFocus()
         self.search.selectAll()
 
     def home_ui(self,v):
-        hero=QFrame()
-        hero.setObjectName("panel")
-        h=column(hero,9,16)
+        self.hero=ui.Banner()
+        h=column(self.hero,8,23)
+        self.has_art=False
         self.main_art=label("")
-        self.main_art.setFixedSize(126,126)
-        main=QVBoxLayout()
-        self.main_title=label("","h1")
-        self.main_title.setWordWrap(True)
-        self.main_info=label("","muted",True)
-        self.progress=QProgressBar()
-        self.progress.setTextVisible(False)
-        self.progress.setRange(0,len(STAGES)-1)
-        main.addWidget(self.main_title)
-        main.addWidget(self.main_info)
-        main.addWidget(self.progress)
-        self.quick=button("Продолжить",lambda:self.goto(1),"main")
-        main.addLayout(uirow(self.quick,button("Добавить FLP",self.attach_new),button("Импорт папки",self.scan),None))
-        h.addLayout(uirow(self.main_art,main))
-        v.addWidget(hero)
-        self.search=edit("Название, текст, жанр или заметка     Ctrl+F")
-        self.archive=QCheckBox("Архив")
-        v.addLayout(uirow(self.search,self.archive,button("Из моих песен",self.seed)))
+        self.main_art.setFixedSize(128,128)
+        self.main_art.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self.hero_tag=label("","kicker")
+        self.main_title=ui.ShortLabel("display")
+        self.main_info=ui.ShortLabel("sub")
+        self.quick=button("Продолжить",lambda:self.open_selection(1),"main","arrow")
+        self.listen_btn=button("Аудио",lambda:self.open_selection(2),"","audio")
+        self.new_flp=button("Открыть FLP",self.attach_new,"","folder")
+        info=QVBoxLayout()
+        info.setSpacing(4)
+        info.addWidget(self.hero_tag)
+        info.addWidget(self.main_title)
+        info.addWidget(self.main_info)
+        info.addSpacing(9)
+        info.addLayout(uirow(self.quick,self.listen_btn,self.new_flp,None))
+        layout=uirow(self.main_art,info)
+        layout.setSpacing(20)
+        h.addLayout(layout)
+        v.addWidget(self.hero)
+        self.toolbar=QWidget()
+        actions=column(self.toolbar,0)
+        self.search=edit("Поиск по проектам     Ctrl+F")
+        self.search.setObjectName("search")
+        self.search.setToolTip("Название, жанр, текст, заметки, ISRC или путь к FLP")
+        self.search.addAction(ui.icon("search"),QLineEdit.ActionPosition.LeadingPosition)
+        self.search.returnPressed.connect(self.open_search_result)
+        self.search.setMaximumWidth(460)
+        self.archive=button("Архив",lambda:None,"","archive","Показать только архивные проекты")
+        self.archive.setCheckable(True)
+        self.count=label("0","count")
+        self.project_heading=label("Проекты","h2")
+        imports=button("Импорт",lambda:None,"","import")
+        menu=QMenu(imports)
+        for sym,title,fn in (("track","Файл FL Studio (.flp)",self.attach_new),
+                             ("folder","Папка проектов FL Studio",self.scan),
+                             ("list","Список названий",self.seed)):
+            menu.addAction(ui.icon(sym),title).triggered.connect(lambda checked=False,f=fn:f())
+        imports.setMenu(menu)
+        actions.addLayout(uirow(self.project_heading,self.count,None,self.search,self.archive,imports))
+        v.addWidget(self.toolbar)
         self.library=table(["Проект","Этап","BPM","Версии аудио","Дата релиза"])
-        self.library.cellDoubleClicked.connect(lambda r,c:self.pick_project())
+        self.library.setIconSize(QSize(30,30))
+        self.library.verticalHeader().setDefaultSectionSize(50)
+        self.library.itemActivated.connect(lambda item:self.pick_project())
+        self.library.itemSelectionChanged.connect(self.selection_changed)
         v.addWidget(self.library,1)
-        self.count=label("","muted")
-        v.addLayout(uirow(self.count,None,button("Открыть",self.pick_project),button("В архив / вернуть",self.toggle_archive)))
-        self.due=label("","hint",True)
-        v.addWidget(self.due)
+        self.nothing,empty=panel(12,24)
+        empty.addStretch()
+        self.empty_title=label("","h2")
+        self.empty_hint=label("","muted",True)
+        self.empty_action=button("Сбросить поиск",self.clear_filter,"","search")
+        for w in (self.empty_title,self.empty_hint,self.empty_action):
+            empty.addWidget(w,0,Qt.AlignmentFlag.AlignHCenter)
+        empty.addStretch()
+        v.addWidget(self.nothing,1)
+        self.welcome,first=panel(13,22)
+        first.addWidget(label("Быстрый старт","h2"))
+        for title,desc,sym,command,fn in (
+            ("Папка FL Studio","Добавь проекты с диска за один раз.","folder","Выбрать папку",self.scan),
+            ("Список песен","Создай проекты по названиям, по одному в строке.","list","Вставить список",self.seed),
+            ("Nova AI","Разбери текст песни или найди идею для припева.","nova","Открыть Nova",lambda:self.goto(8))):
+            pic=label("")
+            pic.setPixmap(ui.icon(sym,"#c7afff").pixmap(23,23))
+            desc_box=QVBoxLayout()
+            desc_box.setSpacing(4)
+            desc_box.addWidget(label(title,"h2"))
+            desc_box.addWidget(label(desc,"muted",True))
+            action=button(command,fn)
+            action.setMinimumWidth(162)
+            first.addLayout(uirow(pic,desc_box,None,action),1)
+        v.addWidget(self.welcome,1)
+        self.project_footer=QWidget()
+        self.project_hint=label("Enter или двойной щелчок открывает проект","muted")
+        self.open_project=button("Открыть",self.pick_project,"","arrow")
+        self.archive_project=button("В архив",self.toggle_archive,"ghost","archive")
+        column(self.project_footer).addLayout(uirow(self.project_hint,None,self.archive_project,self.open_project))
+        v.addWidget(self.project_footer)
+        self.due=ui.ShortLabel()
+        v.addLayout(uirow(button("План",lambda:self.goto(5),"flat","plan"),self.due))
+
+    def clear_filter(self):
+        if self.search.text():
+            self.search.clear()
+        else:
+            self.archive.toggle()
+        self.search.setFocus()
+
+    def open_search_result(self):
+        if self.library.rowCount():
+            if not selected(self.library):
+                self.library.selectRow(0)
+            self.pick_project()
+
+    def open_selection(self,page):
+        key=selected(self.library) or self.tid
+        if key and key!=self.tid:
+            if not self.save():
+                return
+            self.load_track(key)
+        if page==2:
+            self.only.setChecked(True)
+        self.goto(page)
+
+    def selection_changed(self):
+        key=selected(self.library)
+        row=self.home_rows.get(key) if key else self.song()
+        self.open_project.setEnabled(bool(key))
+        self.archive_project.setEnabled(bool(key))
+        self.hero_tag.setText(("В АРХИВЕ" if row["archived"] else "ТЕКУЩИЙ ПРОЕКТ" if row["id"]==self.tid
+                               else "ВЫБРАННЫЙ ПРОЕКТ") if row else "IWEELEES   /   STUDIO")
+        self.main_title.setText(row["title"] if row else "Начни новый трек")
+        if row:
+            parts=[STAGES[row["stage"]],row["genre"],str(row["bpm"])+" BPM" if row["bpm"] else "",row["ton"]]
+            self.main_info.setText("   ·   ".join(filter(None,parts)))
+        else:
+            self.main_info.setText("Дай треку название или открой проект FL Studio.")
+        self.quick.setText(("Продолжить" if row["id"]==self.tid else "Открыть проект") if row else "Создать трек")
+        self.listen_btn.setVisible(bool(row))
+        self.new_flp.setVisible(not row)
+        art_path=row["cover"] if row else ""
+        if art_path!=getattr(self,"_art_path",None):
+            self._art_path=art_path
+            self.has_art=False
+            self.main_art.clear()
+            if art_path:
+                reader=QImageReader(art_path)
+                if reader.canRead():
+                    reader.setScaledSize(QSize(256,256))
+                    art=reader.read()
+                    self.has_art=not art.isNull()
+                    if self.has_art:
+                        pix=QPixmap.fromImage(art)
+                        pix.setDevicePixelRatio(2.0)
+                        self.main_art.setPixmap(pix)
+            self.main_art.setVisible(self.has_art and self.width()>=1140 and self.height()>=735)
 
     def refresh_home(self,*args):
         text=self.search.text().strip().casefold()
+        archived=self.archive.isChecked()
         rows=self.s.rows("""SELECT t.*,(SELECT count(*) FROM audio WHERE tid=t.id) as n
-                       FROM track t WHERE archived=? ORDER BY updated DESC,id DESC""",int(self.archive.isChecked()))
+                       FROM track t WHERE archived=? ORDER BY updated DESC,id DESC""",int(archived))
+        first=not rows and not archived and not self.s.one("SELECT 1 FROM track LIMIT 1")
         rows=[r for r in rows if text in " ".join(r[k] for k in ("title","genre","lyrics","notes","flp","isrc")).casefold()]
-        fill(self.library,[(r["id"],[r["title"],STAGES[r["stage"]],r["bpm"] or "—",r["n"],r["pub"] or "—"]) for r in rows])
-        self.count.setText(f"Проектов в списке  ·  {len(rows)}")
-        row=self.song()
-        art=QImage(row["cover"]) if row and row["cover"] else QImage()
-        if art.isNull():
-            art=cover_art(200,"",show=False)
-        self.main_art.setPixmap(QPixmap.fromImage(art.scaled(126,126,Qt.AspectRatioMode.KeepAspectRatio,
-                                             Qt.TransformationMode.SmoothTransformation)))
-        self.main_title.setText(row["title"][:45] if row else "Начни новый трек")
-        self.main_info.setText(("   /   ".join([STAGES[row["stage"]],row["genre"] or "Без жанра",row["ton"] or "Тональность не указана"]))
-                 if row else "Создай проект, выбери файл FL Studio или добавь названия своих песен.")
-        self.progress.setValue(row["stage"] if row else 0)
-        self.quick.setText("Продолжить" if row else "Создать")
+        self.home_rows={r["id"]:r for r in rows}
+        self.library.blockSignals(True)
+        fill(self.library,[(r["id"],[r["title"],STAGES[r["stage"]],r["bpm"] or "—",r["n"] or "—",r["pub"] or "—"]) for r in rows])
+        covers={}
+        for i,row in enumerate(rows):
+            shade=row["id"]%6
+            if shade not in covers:
+                covers[shade]=QIcon(ui.sleeve(shade))
+            self.library.item(i,0).setIcon(covers[shade])
+            if row["id"]==self.tid:
+                self.library.selectRow(i)
+        self.library.blockSignals(False)
+        self.count.setText(str(len(rows)))
+        self.project_heading.setText("Архив" if archived else "Проекты")
+        self.archive_project.setText("Восстановить" if archived else "В архив")
+        self.toolbar.setVisible(not first or self.search.hasFocus() or bool(text))
+        self.welcome.setVisible(first)
+        self.create_btn.setVisible(self.stack.currentIndex()!=0 or not first)
+        self.nothing.setVisible(not first and not rows)
+        self.library.setVisible(bool(rows))
+        self.project_footer.setVisible(bool(rows))
+        if not rows:
+            self.empty_title.setText("Совпадений нет" if text else "Архив пуст" if archived else "Все проекты в архиве")
+            self.empty_hint.setText("Попробуй другое название или фразу из текста." if text else
+                                    "Здесь будут храниться отложенные треки." if archived else "Открой архив, чтобы вернуть трек.")
+            self.empty_action.setText("Очистить поиск" if text else "К проектам" if archived else "Показать архив")
+        self.selection_changed()
         self.due_check()
 
     def song(self):
@@ -742,6 +934,8 @@ class Studio(QMainWindow):
                 self.s.db.executemany("INSERT INTO track(title) VALUES(?)",names)
             self.archive.setChecked(False)
             self.search.clear()
+            if not self.tid:
+                self.load_track(self.s.one("SELECT MAX(id) FROM track")[0])
             self.goto(0)
     def pick_project(self):
         k=selected(self.library)
@@ -755,8 +949,9 @@ class Studio(QMainWindow):
         if not k or not self.save():
             return
         self.s.put("UPDATE track SET archived=1-archived WHERE id=?",k)
-        if k==self.tid:
-            self.load_track(None)
+        if k==self.tid or not self.tid:
+            active=self.s.one("SELECT id FROM track WHERE archived=0 ORDER BY updated DESC,id DESC LIMIT 1")
+            self.load_track(active[0] if active else None)
         self.refresh_home()
 
     def track_ui(self,v):
@@ -771,29 +966,84 @@ class Studio(QMainWindow):
         self.isrc=edit("ISRC")
         self.pub=edit("Дата ГГГГ-ММ-ДД")
         self.pub.setMaxLength(10)
-        self.flname=label("","muted",True)
+        self.flname=ui.ShortLabel()
         self.notes=QPlainTextEdit()
         self.notes.setPlaceholderText("Идеи, задачи по сведению, заметки по записи…")
         self.lyrics=QPlainTextEdit()
         self.lyrics.setPlaceholderText("Текст трека…")
-        v.addLayout(uirow(self.title,self.stage,label("BPM","muted"),self.bpm,button("BandLink",lambda:self.goto(7))))
-        v.addLayout(uirow(self.ton,self.genre,self.isrc,self.pub))
-        v.addLayout(uirow(self.flname,None,button("Привязать FLP",self.attach),
-                          button("Найти экспорты",self.search_exports),button("Открыть в FL Studio",self.open_fl)))
-        grid=QGridLayout()
-        grid.addWidget(label("Текст","h2"),0,0)
-        grid.addWidget(label("Заметки","h2"),0,1)
-        grid.addWidget(self.lyrics,1,0)
-        grid.addWidget(self.notes,1,1)
-        grid.setColumnStretch(0,3)
-        grid.setColumnStretch(1,2)
-        v.addLayout(grid,1)
-        v.addLayout(uirow(button("История",self.history),button("Добавить аудио",self.add_audio),
-                          button("Экспорт ZIP",lambda:self.backup(True)),None,button("Сохранить",self.save,"main")))
+        self.lyrics.setObjectName("lyrics")
+        self.lyrics.setAccessibleName("Текст песни")
+        self.notes.setAccessibleName("Заметки")
+        self.lyrics.setTabChangesFocus(True)
+        self.notes.setTabChangesFocus(True)
+        self.meta,top=panel(12,16)
+        line=QHBoxLayout()
+        line.setSpacing(10)
+        line.addLayout(field_box("Название трека",self.title),5)
+        line.addLayout(field_box("Этап",self.stage),3)
+        line.addLayout(field_box("BPM",self.bpm),1)
+        self.bpm.setMinimumWidth(84)
+        top.addLayout(line)
+        self.pub.setPlaceholderText("ГГГГ-ММ-ДД")
+        self.pub.setToolTip("Дата в формате ГГГГ-ММ-ДД. Например, 2027-01-31")
+        self.ton.setPlaceholderText("Например, Am")
+        self.isrc.setPlaceholderText("Код записи")
+        self.genre.setPlaceholderText("Стиль трека")
+        top.addLayout(uirow(field_box("Жанр",self.genre),field_box("Тональность",self.ton),
+                            field_box("ISRC",self.isrc),field_box("Дата релиза",self.pub)))
+        self.link_flp=button("Привязать FLP",self.attach,"","link")
+        self.look_flp=button("Найти экспорты",self.search_exports,"","search")
+        self.launch_flp=button("Открыть в FL Studio",self.open_fl,"","external")
+        top.addLayout(uirow(self.flname,self.link_flp,self.look_flp,self.launch_flp))
+        v.addWidget(self.meta)
+        self.focus_btn=button("Только текст",self.focus_lyrics,"flat","expand","Развернуть текст песни  ·  F6")
+        self.focus_btn.setCheckable(True)
+        self.focus_key=QShortcut(QKeySequence("F6"),self)
+        self.focus_key.activated.connect(lambda:self.focus_btn.click() if self.stack.currentIndex()==1 else None)
+        words=QWidget()
+        left=column(words,8)
+        self.lyric_count=label("","muted")
+        self.lyrics.textChanged.connect(self.count_lines)
+        left.addLayout(uirow(label("Текст песни","h2"),self.lyric_count,None,self.focus_btn))
+        left.addWidget(self.lyrics,1)
+        self.note_area=QWidget()
+        right=column(self.note_area,8)
+        right.addLayout(uirow(label("Заметки","h2"),None,button("Nova AI",lambda:self.goto(8),"flat","nova")))
+        right.addWidget(self.notes,1)
+        self.writing=QSplitter(Qt.Orientation.Horizontal)
+        self.writing.setChildrenCollapsible(False)
+        self.writing.setHandleWidth(10)
+        self.writing.addWidget(words)
+        self.writing.addWidget(self.note_area)
+        self.writing.setSizes([640,390])
+        self.writing.setMinimumHeight(158)
+        v.addWidget(self.writing,1)
+        v.addLayout(uirow(button("История",self.history,"","time"),button("Добавить аудио",self.add_audio,"","audio"),
+                          button("Экспорт ZIP",lambda:self.backup(True),"","archive"),None,
+                          button("BandLink",lambda:self.goto(7),"","link"),
+                          button("Сохранить",self.save,"main","save","Сохранить проект  ·  Ctrl+S")))
         for obj in (self.title,self.ton,self.genre,self.isrc,self.pub,self.lyrics,self.notes):
             obj.textChanged.connect(self.mark)
         self.bpm.valueChanged.connect(self.mark)
         self.stage.currentIndexChanged.connect(self.mark)
+
+    def count_lines(self):
+        self.lyric_count.setText("Строк  ·  "+str(self.lyrics.blockCount()) if not self.lyrics.document().isEmpty() else "")
+
+    def focus_lyrics(self):
+        active=self.focus_btn.isChecked()
+        self.meta.setVisible(not active)
+        self.note_area.setVisible(not active)
+        self.focus_btn.setText("Вернуть поля" if active else "Только текст")
+        self.focus_btn.setToolTip(("Показать поля и заметки" if active else "Развернуть текст песни")+"  ·  F6")
+        self.lyrics.setFocus()
+
+    def fl_state(self,path):
+        self.flname.setText(Path(path).name if path else "Файл FL Studio не выбран")
+        self.flname.setToolTip(path or "Привяжи FLP, чтобы искать экспорты рядом с проектом")
+        self.link_flp.setText("Сменить FLP" if path else "Привязать FLP")
+        self.look_flp.setEnabled(bool(path))
+        self.launch_flp.setEnabled(bool(path))
 
     def mark(self,*_):
         if self.loading or not self.tid:
@@ -805,6 +1055,8 @@ class Studio(QMainWindow):
     def load_track(self,tid):
         self.auto.stop()
         self.loading=True
+        if self.tid!=tid and self.focus_btn.isChecked():
+            self.focus_btn.click()
         self.tid=tid
         self.nova_panel.bind(tid)
         r=self.song()
@@ -821,9 +1073,8 @@ class Studio(QMainWindow):
         self.stage.setCurrentIndex(r["stage"] if r else 0)
         self.lyrics.setPlainText(r["lyrics"] if r else "")
         self.notes.setPlainText(r["notes"] if r else "")
-        self.flname.setText(Path(r["flp"]).name if r and r["flp"] else "FLP не привязан")
-        self.flname.setToolTip(r["flp"] if r else "")
-        self.current.setText(self.title.text()[:28])
+        self.fl_state(r["flp"] if r else "")
+        self.show_current(self.title.text())
         self.loading=False
         self.dirty=False
         self.status.setText("Локально")
@@ -837,12 +1088,14 @@ class Studio(QMainWindow):
         try:
             self.s.save_track(self.tid,d)
         except (sqlite3.Error,ValueError) as exc:
+            if self.focus_btn.isChecked():
+                self.focus_btn.click()
             self.status.setText("Не сохранено")
             if self.sender() is not self.auto and not TEST:
                 warn(self,exc)
             return False
         self.dirty=False
-        self.current.setText(d["title"][:28])
+        self.show_current(d["title"])
         self.status.setText("Сохранено")
         return True
 
@@ -881,8 +1134,7 @@ class Studio(QMainWindow):
         path,_=QFileDialog.getOpenFileName(self,"Привязать проект","","FL Studio (*.flp)")
         if path and self.save():
             self.s.put("UPDATE track SET flp=? WHERE id=?",path,self.tid)
-            self.flname.setText(Path(path).name)
-            self.flname.setToolTip(path)
+            self.fl_state(path)
     def scan(self):
         if self.finder and self.finder.isRunning():
             return
@@ -902,6 +1154,8 @@ class Studio(QMainWindow):
         if yes(self,f"Добавить {len(fresh)} проектов по именам файлов? Исходники останутся на месте."):
             with self.s.db:
                 self.s.db.executemany("INSERT INTO track(title,flp) VALUES(?,?)",[(Path(p).stem,p) for p in fresh])
+            if not self.tid and self.save():
+                self.load_track(self.s.one("SELECT MAX(id) FROM track")[0])
             self.refresh_home()
     def open_fl(self):
         if not self.save():
@@ -923,49 +1177,124 @@ class Studio(QMainWindow):
         self.player.setAudioOutput(self.output)
         bar=QFrame()
         bar.setObjectName("player")
-        box=column(bar,6,13)
-        self.playname=label("Выбери аудио","h2")
-        self.playname.setFixedWidth(190)
-        self.playbtn=button("▶",self.play_pause,"main")
-        self.seek=slide(0,0,0)
-        self.seek.setMinimumWidth(100)
-        self.vol=slide(0,100,65)
-        self.vol.setFixedWidth(106)
-        self.clock=label("0:00 / 0:00","muted")
-        self.vol.valueChanged.connect(lambda v:self.output.setVolume(v/100))
+        box=column(bar,6,14)
+        self.playname=ui.ShortLabel("field","Выбери аудио")
+        self.playname.setFixedWidth(215)
+        self.now_playing=ui.ShortLabel("muted","Библиотека аудио")
+        self.title_btn=button("",lambda:self.goto(2),"ghost","audio","Открыть аудиотеку")
+        self.title_btn.setFixedSize(43,43)
+        self.title_btn.setIconSize(QSize(22,22))
+        name=QVBoxLayout()
+        name.setSpacing(2)
+        name.addWidget(self.playname)
+        name.addWidget(self.now_playing)
+        self.playbtn=button("",self.play_pause,"play","play","Воспроизвести или выбрать аудио")
+        self.playbtn.setFixedSize(40,40)
+        self.stopbtn=button("",self.player.stop,"ghost","stop","Остановить")
+        self.stopbtn.setFixedSize(36,36)
+        self.seek=ui.PositionSlider(Qt.Orientation.Horizontal)
+        self.seek.setRange(0,0)
+        self.seek.setEnabled(False)
+        self.seek.setAccessibleName("Позиция воспроизведения")
+        self.seek.setMinimumWidth(85)
+        self.volume_btn=button("",self.toggle_mute,"ghost","volume","Выключить звук")
+        self.volume_btn.setFixedSize(36,36)
+        self.vol=ui.PositionSlider(Qt.Orientation.Horizontal)
+        self.vol.setRange(0,100)
+        self.vol.setValue(65)
+        self.vol.setAccessibleName("Громкость")
+        self.vol.setFixedWidth(110)
+        self.clock=label("0:00  /  0:00","muted")
+        self.vol.valueChanged.connect(self.change_volume)
         self.seek.sliderMoved.connect(self.player.setPosition)
+        self.seek.actionTriggered.connect(lambda _:self.player.setPosition(self.seek.sliderPosition())
+                                          if not self.seek.isSliderDown() else None)
         self.seek.sliderReleased.connect(lambda:self.player.setPosition(self.seek.value()))
-        self.player.durationChanged.connect(lambda d:self.seek.setRange(0,int(d)))
+        self.player.durationChanged.connect(self.update_duration)
         self.player.positionChanged.connect(self.tick)
-        self.player.playbackStateChanged.connect(lambda st:self.playbtn.setText("Ⅱ" if st==QMediaPlayer.PlaybackState.PlayingState else "▶"))
+        self.player.playbackStateChanged.connect(self.player_state)
         self.player.errorOccurred.connect(lambda *a:self.status.setText("Ошибка аудио"))
-        box.addLayout(uirow(self.playname,self.playbtn,button("■",self.player.stop),self.seek,self.clock,
-                            label("Звук","muted"),self.vol))
+        self.player_state(self.player.playbackState())
+        box.addLayout(uirow(self.title_btn,name,self.playbtn,self.stopbtn,self.seek,self.clock,self.volume_btn,self.vol))
         base.addWidget(bar)
+
+    def update_duration(self,duration):
+        self.seek.setRange(0,int(duration))
+        self.seek.setEnabled(duration>0)
+        self.tick(self.player.position())
+
+    def player_state(self,state):
+        running=state==QMediaPlayer.PlaybackState.PlayingState
+        ui.decorate(self.playbtn,"pause" if running else "play","Пауза" if running else "Воспроизвести",17,"#ffffff")
+        self.stopbtn.setEnabled(state!=QMediaPlayer.PlaybackState.StoppedState)
+
+    def toggle_mute(self):
+        self.output.setMuted(not self.output.isMuted())
+        if not self.output.isMuted() and self.vol.value()==0:
+            self.vol.setValue(30)
+        self.volume_icon()
+
+    def change_volume(self,value):
+        self.output.setVolume(value/100)
+        self.output.setMuted(value==0)
+        self.vol.setToolTip(str(value)+" %")
+        self.volume_icon()
+
+    def volume_icon(self):
+        muted=self.output.isMuted()
+        ui.decorate(self.volume_btn,"mute" if muted else "volume","Включить звук" if muted else "Выключить звук",18)
 
     def tick(self,pos):
         if not self.seek.isSliderDown():
             self.seek.setValue(int(pos))
-        self.clock.setText(clock(pos)+" / "+clock(self.player.duration()))
+        self.clock.setText(clock(pos)+"  /  "+clock(self.player.duration()))
 
     def music_ui(self,v):
         self.only=QCheckBox("Только текущий проект")
         self.only.toggled.connect(self.refresh_music)
-        v.addLayout(uirow(self.only,None,button("Рядом с FLP",self.search_exports),
-                          button("Другая папка",lambda:self.search_exports(True)),
-                          button("+  Добавить версии",self.add_audio,"main")))
+        self.near=button("Рядом с FLP",self.search_exports,"","search","Найти аудиоверсии рядом с FLP")
+        self.other_folder=button("Другая папка",lambda:self.search_exports(True),"","folder")
+        self.add_version=button("Добавить аудио",self.add_audio,"main","plus")
+        v.addLayout(uirow(self.only,None,self.near,self.other_folder,self.add_version))
         self.music=table(["Проект","Аудиофайл","Формат","Размер","Громкость"])
-        self.music.itemSelectionChanged.connect(self.show_meter)
-        self.music.cellDoubleClicked.connect(lambda r,c:self.listen())
+        self.music.itemSelectionChanged.connect(self.music_selected)
+        self.music.itemActivated.connect(lambda item:self.listen())
         v.addWidget(self.music,1)
-        v.addLayout(uirow(button("▶  Слушать",self.listen,"main"),button("К проекту",self.jump_music),
-                          button("Папка файла",self.open_music_folder),None,button("Отвязать",self.remove_audio)))
-        self.measure_btn=button("Измерить",self.measure)
+        self.no_music,empty=panel()
+        empty.addStretch()
+        self.music_prompt=label("","h2",True)
+        self.audio_action=button("Добавить аудио",self.start_audio,"main","audio")
+        empty.addWidget(self.music_prompt,0,Qt.AlignmentFlag.AlignCenter)
+        empty.addWidget(self.audio_action,0,Qt.AlignmentFlag.AlignCenter)
+        empty.addStretch()
+        v.addWidget(self.no_music,1)
+        self.song_actions=QWidget()
+        controls=column(self.song_actions)
+        self.track_buttons=[button("Слушать",self.listen,"main","play"),button("К проекту",self.jump_music,"","arrow"),
+                            button("Папка файла",self.open_music_folder,"","folder"),button("Отвязать",self.remove_audio,"ghost")]
+        controls.addLayout(uirow(*self.track_buttons[:3],None,self.track_buttons[3]))
+        meter,box=panel()
+        self.measure_btn=button("Измерить",self.measure,"","audio")
         self.stop_meter=button("Стоп",self.cancel_meter)
         self.stop_meter.setEnabled(False)
-        self.measure_text=label("","hint",True)
-        v.addLayout(uirow(self.measure_btn,self.stop_meter,self.measure_text))
-        v.addWidget(label("Библиотека хранит ссылки на оригиналы. Если переместишь файл, привяжи его заново.","muted",True))
+        self.measure_text=label("","sub",True)
+        box.addLayout(uirow(self.measure_btn,self.stop_meter,self.measure_text))
+        controls.addWidget(meter)
+        v.addWidget(self.song_actions)
+        v.addWidget(label("Аудио хранится в исходной папке. Если переместишь файл, добавь его заново.","muted",True))
+
+    def start_audio(self):
+        if self.tid:
+            self.add_audio()
+        else:
+            self.new_track()
+
+    def music_selected(self):
+        active=bool(selected(self.music))
+        for b in self.track_buttons:
+            b.setEnabled(active)
+        self.measure_btn.setEnabled(active and self.meter is None)
+        self.show_meter()
 
     def add_audio(self):
         if not self.tid:
@@ -976,7 +1305,10 @@ class Studio(QMainWindow):
                                       "Музыка (*.mp3 *.wav *.flac *.ogg *.m4a *.aac *.aiff)")
         if paths:
             self.link_versions(self.tid,paths)
+            self.only.setChecked(True)
             self.goto(2)
+            if self.music.rowCount():
+                self.music.selectRow(0)
 
     def search_exports(self,choose=False):
         if not self.tid:
@@ -1179,7 +1511,19 @@ class Studio(QMainWindow):
         if position>=0:
             self.music.selectRow(position)
         self.music.blockSignals(False)
-        self.show_meter()
+        available=bool(values)
+        row=self.song()
+        for b in (self.near,self.other_folder):
+            b.setEnabled(bool(row and row["flp"]))
+            b.setToolTip("Поиск экспортов FL Studio" if b.isEnabled() else "Сначала привяжи FLP в проекте")
+        self.add_version.setVisible(available)
+        self.add_version.setEnabled(bool(row))
+        self.music.setVisible(available)
+        self.no_music.setVisible(not available)
+        self.song_actions.setVisible(available or self.meter is not None)
+        self.audio_action.setText("Добавить аудио" if row else "Создать проект")
+        self.music_prompt.setText("Добавь первую версию трека" if row else "Для аудио нужен проект")
+        self.music_selected()
 
     def audio_row(self):
         return self.s.one("SELECT * FROM audio WHERE id=?",selected(self.music))
@@ -1200,7 +1544,8 @@ class Studio(QMainWindow):
         if not p.is_file() or p.suffix.lower() not in AUDIO:
             return warn(self,"Файл недоступен. Привяжи его снова.")
         self.player.setSource(QUrl.fromLocalFile(str(p)))
-        self.playname.setText(p.stem[:22])
+        self.playname.setText(p.stem)
+        self.now_playing.setText(self.s.one("SELECT title FROM track WHERE id=?",r["tid"])[0]+"   ·   "+p.suffix[1:].upper())
         self.playname.setToolTip(str(p))
         self.player.play()
     def play_pause(self):
@@ -1498,21 +1843,94 @@ class Studio(QMainWindow):
         v.addWidget(self.nova_panel,1)
 
     def options_ui(self,v):
-        v.addWidget(label("FL Studio","h2"))
+        design,look=panel()
+        self.brand_preview=label("")
+        self.brand_preview.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self.brand_preview.setFixedSize(54,54)
+        self.palette_choice=combo(ui.THEMES.keys())
+        self.palette_choice.setAccessibleName("Цвет интерфейса")
+        self.palette_choice.setCurrentText(self.theme)
+        self.palette_choice.currentTextChanged.connect(self.set_accent)
+        look.addLayout(uirow(label("Оформление","h2"),None,label("Акцент","field"),self.palette_choice))
+        self.reset_brand=button("Вернуть W",self.clear_logo,"ghost")
+        look.addLayout(uirow(self.brand_preview,brand(),None,self.reset_brand,
+                             button("Выбрать логотип",self.pick_logo,"","art")))
+        look.addWidget(label("PNG, JPEG или WebP  ·  Лучше всего подходит квадрат с прозрачным фоном. "
+                             "Логотип виден в студии и хранится на этом ПК.","muted",True))
+        v.addWidget(design)
+        fl_box,fl=panel()
         self.fl=label(self.s.get("fl") or fl_candidates() or "Используется ассоциация Windows для .flp","muted",True)
-        v.addWidget(self.fl)
-        v.addLayout(uirow(button("Выбрать FL64.exe",self.set_fl),button("Автопоиск",self.reset_fl),None))
-        v.addSpacing(8)
-        v.addWidget(label("Хранилище","h2"))
-        v.addWidget(label(str(self.s.home),"muted",True))
-        v.addLayout(uirow(button("Данные",lambda:openfile(self.s.home)),button("Резервная копия ZIP",lambda:self.backup(False),"main"),None))
-        v.addWidget(label("При первом запуске за день создаётся снимок SQLite в Backup. Общий ZIP включает базу и обложки. Для архива с аудио и FLP открой проект и нажми «Экспорт ZIP». Для восстановления закрой студию и верни базу и папку Covers из своего архива.","muted",True))
-        v.addSpacing(8)
-        v.addWidget(label("Приложение","h2"))
-        v.addWidget(label("Версия "+VERSION+"   /   IWEELEES   /   Python + PySide6, SQLite, FFmpeg","muted",True))
+        fl.addLayout(uirow(label("FL Studio","h2"),None,button("Автопоиск",self.reset_fl,"ghost","search"),
+                           button("Выбрать FL64.exe",self.set_fl,"","folder")))
+        fl.addWidget(self.fl)
+        v.addWidget(fl_box)
+        files,data=panel()
+        data.addLayout(uirow(label("Хранилище","h2"),None,button("Данные",lambda:openfile(self.s.home),"","folder"),
+                             button("Резервная копия ZIP",lambda:self.backup(False),"main","archive")))
+        path=label(str(self.s.home),"hint",True)
+        path.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
+        data.addWidget(path)
+        data.addWidget(label("Общий ZIP содержит базу, обложки и логотип. Чтобы сохранить ещё аудио и FLP, "
+                             "выбери «Экспорт ZIP» в проекте. Студия делает снимок базы при первом запуске за день.","muted",True))
+        v.addWidget(files)
+        shortcuts,keys=panel(8,16)
+        keys.addWidget(label("Быстрые команды","h2"))
+        keys.addWidget(label("Ctrl+N   Новый проект      ·      Ctrl+F   Поиск      ·      Ctrl+S   Сохранить      ·      F6   Только текст","sub",True))
+        v.addWidget(shortcuts)
+        line=uirow(label(PRODUCT+"   /   "+VERSION,"muted"),None)
         if FROZEN:
-            v.addWidget(button("Папка программы",lambda:openfile(Path(sys.executable).parent)))
+            line.addWidget(button("Папка программы",lambda:openfile(Path(sys.executable).parent),"flat","folder"))
+        v.addLayout(line)
         v.addStretch()
+
+    def set_accent(self,name):
+        if name not in ui.THEMES:
+            return
+        if self.theme!=name:
+            self.s.setting("accent",name)
+        self.theme=self.hero.theme=name
+        app=QApplication.instance()
+        css=ui.stylesheet(name)
+        if app.styleSheet()!=css:
+            app.setStyleSheet(css)
+        self.hero.update()
+
+    def sync_logo(self):
+        logo=QPixmap(str(self.logo_file)) if self.logo_file.is_file() else QPixmap()
+        custom=not logo.isNull()
+        if not custom:
+            logo=ui.mark(256)
+        for view in (self.logo,self.brand_preview):
+            pix=logo.scaled(view.size()*2,Qt.AspectRatioMode.KeepAspectRatio,Qt.TransformationMode.SmoothTransformation)
+            pix.setDevicePixelRatio(2)
+            view.setPixmap(pix)
+        self.setWindowIcon(QIcon(logo if custom else ui.mark(256,True)))
+        self.reset_brand.setVisible(custom)
+
+    def pick_logo(self):
+        src,_=QFileDialog.getOpenFileName(self,"Логотип студии","","Логотип (*.png *.jpg *.jpeg *.webp)")
+        if src:
+            self.store_logo(src)
+
+    def store_logo(self,path):
+        try:
+            reader=QImageReader(str(path))
+            if bytes(reader.format()).lower() not in (b"png",b"jpeg",b"webp"):
+                return warn(self,"Выбери файл PNG, JPEG или WebP.")
+            img=read_photo(path)
+            if max(img.width(),img.height())>512:
+                img=img.scaled(512,512,Qt.AspectRatioMode.KeepAspectRatio,Qt.TransformationMode.SmoothTransformation)
+            image_save(img,self.logo_file,"PNG")
+        except (ValueError,OSError) as exc:
+            return warn(self,exc)
+        self.sync_logo()
+
+    def clear_logo(self):
+        if not yes(self,"Вернуть фиолетовую W? Исходный файл останется на месте."):
+            return
+        self.logo_file.unlink(missing_ok=True)
+        self.sync_logo()
+
     def set_fl(self):
         path,_=QFileDialog.getOpenFileName(self,"Укажи FL Studio","","FL Studio (FL64.exe FL.exe)")
         if path and Path(path).name.lower() in ("fl64.exe","fl.exe"):
@@ -1581,10 +1999,12 @@ class Installer(QDialog):
     def __init__(self):
         super().__init__()
         self.setWindowTitle("Установка IWEELEES STUDIO")
-        self.setMinimumWidth(515)
+        self.setFixedWidth(570)
         v=column(self,14,24)
-        v.addWidget(label("IWEELEES","brand"))
-        v.addWidget(label("Установка студии   /   "+VERSION,"h1"))
+        badge=label("")
+        badge.setPixmap(ui.mark(52))
+        v.addLayout(uirow(badge,brand(),None,label("Windows   /   x64","muted")))
+        v.addWidget(label("Установка студии   ·   "+VERSION,"h1"))
         v.addWidget(label("Для текущего пользователя Windows. Закрой предыдущую версию перед обновлением.","muted",True))
         v.addWidget(label(str(INSTALL),"hint",True))
         self.short=QCheckBox("Создать ярлык на рабочем столе")
@@ -1594,7 +2014,8 @@ class Installer(QDialog):
         v.addWidget(self.short)
         v.addWidget(self.open_after)
         v.addWidget(label("При обновлении файл приложения будет заменён. Проекты и резервные копии хранятся отдельно.","muted",True))
-        v.addLayout(uirow(button("Отмена",self.reject),None,button("Установить",self.install,"main")))
+        caption="Обновить" if (INSTALL/APP).is_file() else "Установить"
+        v.addLayout(uirow(button("Отмена",self.reject),None,button(caption,self.install,"main","import")))
     def install(self):
         target=install_files(Path(sys.executable),INSTALL)
         if self.short.isChecked():
@@ -1922,9 +2343,11 @@ def main():
     app.setApplicationName(PRODUCT)
     app.setStyle("Fusion")
     app.setStyleSheet(STYLE)
-    app.setWindowIcon(QIcon(QPixmap.fromImage(cover_art(128,"",show=False))))
+    app.setWindowIcon(QIcon(ui.mark(256,True)))
     sys.excepthook=error_window
     if TEST:
+        if "--build-icon" in sys.argv and not FROZEN:
+            ui.write_icon("studio.ico")
         checks(app)
         return 0
     if FROZEN and Path(sys.executable).resolve()!=(INSTALL/APP).resolve():

@@ -1,0 +1,33 @@
+name: Studio layout on Windows
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - 'studio-alpha/**'
+      - 'tests/design_windows.py'
+      - '.github/workflows/design.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Check navigation, sizing and branding
+    runs-on: windows-2022
+    timeout-minutes: 10
+    env:
+      PYTHONUTF8: "1"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.12'
+          architecture: x64
+      - name: Prepare Qt
+        run: |
+          python -I -m pip install --only-binary=:all: -r studio-alpha/requirements.txt
+      - name: Exercise desktop layouts with temporary projects
+        run: python -I -X utf8 -u tests/design_windows.py --preview

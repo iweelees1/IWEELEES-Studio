@@ -10,6 +10,7 @@ from PySide6.QtNetwork import QNetworkAccessManager, QNetworkProxy, QNetworkRepl
 from PySide6.QtWidgets import (QApplication, QCheckBox, QComboBox, QFrame, QHBoxLayout,
     QLabel, QMessageBox, QPlainTextEdit, QProgressBar, QPushButton, QVBoxLayout, QWidget)
 
+import studio_ui as ui
 from studio_logic import (MODEL, OLLAMA, INSTALL_URL, ProjectMemory, Stream, chat_body,
                           local_models, lyric_report, verify_model)
 
@@ -129,6 +130,13 @@ def action(text, handler, primary=False):
     if primary:
         widget.setObjectName("main")
     widget.setCursor(Qt.CursorShape.PointingHandCursor)
+    if text=="Скачать Ollama":
+        widget.setObjectName("link")
+        ui.decorate(widget,"external","Открыть сайт Ollama в браузере")
+    elif text=="Спросить Nova":
+        ui.decorate(widget,"nova","Отправить запрос  ·  Ctrl+Enter")
+    elif text=="Копировать":
+        ui.decorate(widget,"copy")
     widget.clicked.connect(lambda checked=False: handler())
     return widget
 
@@ -162,7 +170,7 @@ class NovaPanel(QWidget):
         head = QVBoxLayout(box)
         head.setContentsMargins(16, 12, 16, 12)
         self.status = note("Локальный помощник", "hint")
-        self.status.setMinimumWidth(190)
+        self.status.setMinimumWidth(160)
         self.detail = note("Для диалога нужны Ollama и локальная модель. Разбор текста доступен сразу.")
         self.check = action("Проверить", self.probe)
         self.install = action("Скачать Ollama", self.open_setup)

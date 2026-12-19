@@ -1,0 +1,143 @@
+"""Exercise real Qt layouts against synthetic data on a Windows runner."""
+import base64
+from pathlib import Path
+import sys
+import tempfile
+from zipfile import ZipFile
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "studio-alpha"))
+sys.argv.append("--self-test")
+import IWEELEES_Studio as studio
+from PySide6.QtTest import QTest
+from PySide6.QtCore import Qt, QPoint, QBuffer, QIODevice
+from PySide6.QtWidgets import QApplication, QPushButton
+
+def settle():
+    for _ in range(4):
+        QApplication.processEvents()
+
+
+def preview(win, name, width=1050):
+    if "--preview" not in sys.argv:
+        return
+    settle()
+    img = win.grab()
+    out = QBuffer()
+    out.open(QIODevice.OpenModeFlag.WriteOnly)
+    assert img.scaledToWidth(width,Qt.TransformationMode.SmoothTransformation).save(out,"JPG",85)
+    encoded = base64.b64encode(bytes(out.data())).decode()
+    for i in range(0,len(encoded),2400):
+        print(f"IWUI-{name}-{i} {encoded[i:i+2400]}",flush=True)
+
+
+def inspect(win, width, height):
+    win.resize(width,height)
+    settle()
+    problems = []
+    for i in range(win.stack.count()):
+        win.goto(i)
+        settle()
+        assert win.stack.currentIndex()==i and win.nav[i].isChecked()
+        view=win.stack.currentWidget()
+        x=view.horizontalScrollBar().maximum()
+        y=view.verticalScrollBar().maximum()
+        if x or y:
+            problems.append((i,x,y))
+        assert win.nav[9].geometry().bottom()<win.side.height()
+        for b in win.findChildren(QPushButton):
+            if b.isVisible() and b.text() and b.width()+4<b.fontMetrics().horizontalAdvance(b.text().replace("&&","&")):
+                print("layout clipped button",width,i,b.text()[:35],b.width())
+    print("size",width,height,"actual",win.width(),win.height(),"scrolling",problems)
+
+
+def exercise(home):
+    s=studio.Store(home)
+    win=studio.Studio(s)
+    win.show()
+    settle()
+    assert win.welcome.isVisible() and not win.library.isVisible()
+    preview(win,"welcome")
+    for name in ("Violet Rain","Night Drive","Эхо","Overtone","Волна"):
+        key=s.add(name)
+        s.put("UPDATE track SET stage=?,bpm=?,ton=?,genre=? WHERE id=?",key%5+1,112+key*4,"F#m","Alternative",key)
+    win.load_track(key)
+    win.lyrics.setPlainText("Куплет 1\n\nГород гасит фонари,\nТихий свет в окне напротив.")
+    win.notes.setPlainText("Проверить баланс вокала и бита.\nЗаписать второй дубль припева.")
+    assert win.save()
+    win.goto(0)
+    settle()
+    assert win.library.rowCount()==5
+    preview(win,"home",1280)
+    win.search.setText("Эхо")
+    assert win.library.rowCount()==1
+    win.search.setFocus()
+    QTest.keyClick(win.search,Qt.Key.Key_Return)
+    settle()
+    assert win.song()["title"]=="Эхо" and win.stack.currentIndex()==1
+    win.switch_project()
+    win.library.selectRow(0)
+    win.quick.click()
+    settle()
+    assert win.tid==key
+    preview(win,"track")
+    win.focus_btn.click()
+    settle()
+    assert not win.meta.isVisible() and win.lyrics.isVisible()
+    win.focus_btn.click()
+    win.goto(0)
+    win.library.selectRow(2)
+    win.archive_project.click()
+    assert win.library.rowCount()==4
+    win.archive.click()
+    win.library.selectRow(0)
+    win.archive_project.click()
+    win.archive.click()
+    assert win.library.rowCount()==5
+    win.search.setText("missing song")
+    assert win.nothing.isVisible() and not win.open_project.isEnabled()
+    win.clear_filter()
+    assert win.library.rowCount()==5
+    win.goto(9)
+    win.palette_choice.setCurrentText("Мята")
+    assert s.get("accent")=="Мята"
+    preview(win,"options")
+    logo=home/"test.png"
+    assert studio.ui.sleeve(1).save(str(logo),"PNG")
+    original=logo.read_bytes()
+    win.store_logo(logo)
+    assert win.logo_file.exists() and logo.read_bytes()==original
+    dest=home/"backup.zip"
+    s.backup(dest)
+    with ZipFile(dest) as z:
+        assert "studio-logo.png" in z.namelist() and z.testzip() is None
+    win.volume_btn.click()
+    assert win.output.isMuted()
+    QTest.mouseClick(win.vol,Qt.MouseButton.LeftButton,pos=QPoint(24,win.vol.height()//2))
+    assert not win.output.isMuted() and 5<win.vol.value()<35
+    win.palette_choice.setCurrentIndex(0)
+    win.goto(1)
+    win.title.setText("Очень длинное название трека из нескольких слов и символов & текста "*2)
+    assert win.save()
+    win.export_cover()
+    inspect(win,920,620)
+    inspect(win,1100,720)
+    inspect(win,1440,900)
+    inspect(win,1920,1080)
+    win.close()
+    s.db.close()
+    s=studio.Store(home)
+    win=studio.Studio(s)
+    assert win.logo_file.exists() and win.library.rowCount()==5
+    assert s.one("PRAGMA integrity_check")[0]=="ok"
+    win.close()
+    s.db.close()
+    print("Windows UI checks passed")
+
+
+if __name__=="__main__":
+    app=QApplication([])
+    app.setStyle("Fusion")
+    app.setStyleSheet(studio.STYLE)
+    sys.excepthook=studio.error_window
+    with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as folder:
+        exercise(Path(folder))
