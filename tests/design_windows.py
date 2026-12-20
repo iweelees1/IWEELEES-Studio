@@ -189,6 +189,52 @@ def exercise(home):
     print("Windows UI checks passed")
 
 
+
+def music_preview(home):
+    # A separate, generated session for documentation. No user files or live devices.
+    import numpy as np
+    import rack_core as rc
+    s=studio.Store(home)
+    key=s.add("Северное сияние")
+    s.put("UPDATE track SET bpm=120 WHERE id=?",key)
+    t=np.arange(rc.RATE*40)/rc.RATE
+    files=[]
+    for j,name in enumerate(["Vocal · dry 04","Beat · 120"]):
+        if j:
+            amp=.28*np.exp(-7*(t%.5))+.17*np.exp(-16*(t%.25))+.04
+            y=amp*(np.sin(t*2*np.pi*98)+.16*np.cos(t*2*np.pi*4000))
+        else:
+            amp=(.06+.07*np.cos(t*10))*(np.sin(t*15)*.5+.7)*((t%8)<6)*((t%16)>1)
+            y=amp*(np.sin(t*2*np.pi*330)+.31*np.sin(t*2*np.pi*1300))
+        path=s.home/(name+".wav")
+        rc.wav(path,np.stack([y,y*.93],axis=1),lambda:None)
+        files.append(str(path))
+        s.put("INSERT INTO audio(tid,path) VALUES(?,?)",key,str(path))
+    win=studio.Studio(s)
+    win.setAttribute(Qt.WidgetAttribute.WA_DontShowOnScreen,True)
+    win.resize(1440,900)
+    win.show()
+    win.goto(10)
+    m=win.mix
+    m.refill(files)
+    m.style.setCurrentIndex(2)
+    m.run("analyze")
+    studio.wait_until(lambda:m.job is None,45000)
+    assert m.proposal is not None,m.status.toolTip()
+    m.start.setValue(8)
+    m.end.setValue(16)
+    settle()
+    preview(win,"studio-mix",1350)
+    m.accept_all()
+    m.tabs.setCurrentIndex(2)
+    m.controls["cut"][0].click()
+    m.controls["tune"][0].click()
+    settle()
+    preview(win,"studio-rack",1350)
+    win.close()
+    s.db.close()
+
+
 if __name__=="__main__":
     app=QApplication(["Studio", "-platform", "windows"])
     from PySide6.QtGui import QFontDatabase
@@ -198,3 +244,4 @@ if __name__=="__main__":
     sys.excepthook=studio.error_window
     with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as folder:
         exercise(Path(folder))
+        music_preview(Path(folder)/"Preview")
