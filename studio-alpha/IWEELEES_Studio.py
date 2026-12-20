@@ -37,6 +37,11 @@ REQ = ("PySide6==6.8.3", "pyinstaller==6.13.0", "imageio-ffmpeg==0.6.0", "segno=
 TEST = "--self-test" in sys.argv
 flags = getattr(subprocess, "CREATE_NO_WINDOW", 0)
 
+if __name__=="__main__" and FROZEN and sys.argv[1:]==["--vst-preflight"]:
+    from vst_export import probe_child
+    sys.exit(probe_child())
+
+
 def build():
     import struct
     import venv
@@ -59,7 +64,7 @@ def build():
         appfile = root / "studio.py"
         shutil.copyfile(src, appfile)
         for name in ("studio_logic.py", "nova_panel.py", "bandlink_core.py", "bandlink_panel.py", "studio_ui.py",
-                     "rack_core.py","mix_panel.py","fl_inventory.py","offline_voice.py","command_deck.py"):
+                     "rack_core.py","mix_panel.py","fl_inventory.py","offline_voice.py","studio_link.py","vst_export.py","command_deck.py"):
             shutil.copyfile(src.with_name(name), root / name)
         def call(*args):
             try:
@@ -73,6 +78,7 @@ def build():
         call(py, "-I", "-m", "pip", "--isolated", "install", "--index-url", "https://pypi.org/simple",
              "--only-binary=:all:", "--disable-pip-version-check", *REQ)
         call(sys.executable,"-I","-X","utf8","-u",src.parent.parent/"engine"/"build.py",root)
+        call(sys.executable,"-I","-X","utf8","-u",src.parent.parent/"vst"/"build_vst.py",root)
         print("2/4  Проверка исходников", flush=True)
         call(py, "-I", appfile, "--self-test", "--build-icon")
         print("3/4  Упаковка приложения", flush=True)
@@ -2625,6 +2631,22 @@ def check_mix(win,folder,k):
     print("IWTEST Qt: three mix modes, blind choice, restore, plugin and local Vosk",flush=True) if sys.stdout else None
 
 
+def check_vst(folder):
+    import vst_export as vst
+    designs=[("Voice",[vst.factory("Voice")],0xbd87ff),
+             ("Echo Room",[vst.factory(k) for k in ("Bass","Color","Space")],0xd99256)]
+    result=vst.export(folder,designs,lambda:None,lambda _:None)
+    for name,rows,color in designs:
+        title,payload=vst.compile_data(name,rows,color)
+        target=folder/(title+".vst3")/"Contents"
+        require((target/"Resources"/"rack.iw").read_bytes()==payload and title in result,"Пресет VST3")
+        require((target/"x86_64-win"/(title+".vst3")).stat().st_size>10000,"Бинарный модуль VST3")
+    try: vst.export(folder,designs,lambda:None,lambda _:None)
+    except FileExistsError: pass
+    else: raise AssertionError("VST3 overwrite")
+    if sys.stdout: print("IWTEST VST3 two isolated previews, recipe integrity and overwrite protection",flush=True)
+
+
 def checks(app):
     with tempfile.TemporaryDirectory(prefix="iw-test-",ignore_cleanup_errors=True) as temp:
         folder=Path(temp)
@@ -2677,6 +2699,7 @@ def checks(app):
                 "Экспорт MP4 "+result.stderr.decode(errors="replace")[-360:])
         check_commands(win,k)
         check_mix(win,folder,k)
+        check_vst(folder)
         for tid,name in ((None,"db.zip"),(k,"track.zip")):
             zip_path=folder/name
             s.backup(zip_path,tid)
