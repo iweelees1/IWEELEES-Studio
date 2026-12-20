@@ -64,7 +64,12 @@ jobs:
 
           [Проверенная сборка для Windows](https://github.com/iweelees1/IWEELEES-Studio/actions/runs/50532819680)
           NOTES
-          gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --target "$SOURCE_SHA" \
+          # Publish from the current commit only if every application source matches the tested build.
+          for commit in "$SOURCE_SHA" "$GITHUB_SHA"; do
+            source_tree="$(gh api "repos/$GITHUB_REPOSITORY/git/trees/$commit" --jq '.tree[] | select(.path == "studio-alpha") | .sha')"
+            test "$source_tree" = "505478a93132d7b7c991c62d6abc54641c166c0b"
+          done
+          gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
             --prerelease --title 'IWEELEES Studio 0.4.0 · Windows x64' --notes-file notes.md \
             "$INSTALLER" "$ARCHIVE" SHA256SUMS.txt
       - name: Verify both public downloads without credentials
