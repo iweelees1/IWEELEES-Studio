@@ -29,7 +29,7 @@ jobs:
         with:
           python-version: '3.12'
           architecture: x64
-      - run: python -I -u engine/build.py studio-alpha
+      - run: python -I -X utf8 -u engine/build.py studio-alpha
       - run: |
           python -I -m pip install --only-binary=:all: numpy==2.2.6 imageio-ffmpeg==0.6.0
-      - run: python -I -u tests/audio_windows.py
+      - run: python -I -X utf8 -u tests/audio_windows.py
