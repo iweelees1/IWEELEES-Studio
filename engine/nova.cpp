@@ -57,6 +57,20 @@ struct Rack {
             SetScrollPos(bars[i],SB_CTL,int(std::round(1000*(v-c.lo)/(c.hi-c.lo))),TRUE);
         }
     }
+    void save(){
+        wchar_t path[4096]{}; OPENFILENAMEW o{}; o.lStructSize=sizeof o;
+        o.hwndOwner=window;o.lpstrFile=path;o.nMaxFile=4096;
+        o.lpstrFilter=L"Nova Rack (*.nvr)\0*.nvr\0\0";o.lpstrDefExt=L"nvr";
+        o.Flags=OFN_NOCHANGEDIR|OFN_PATHMUSTEXIST|OFN_OVERWRITEPROMPT;
+        if(!GetSaveFileNameW(&o))return;
+        auto ext=wcsrchr(path,L'.');
+        if(!ext||_wcsicmp(ext,L".nvr")){MessageBoxW(window,L"Выбери расширение .nvr",L"Nova Rack",MB_OK);return;}
+        Preset data{};std::memcpy(data.header,magic,8);data.values=get();
+        FILE *f=nullptr;_wfopen_s(&f,path,L"wb");
+        bool ok=f&&fwrite(&data,1,sizeof data,f)==sizeof data;
+        if(f&&fclose(f))ok=false;
+        if(!ok)MessageBoxW(window,L"Не удалось сохранить пресет.",L"Nova Rack",MB_OK|MB_ICONWARNING);
+    }
     void load(){
         wchar_t path[4096]{};OPENFILENAMEW o{};o.lStructSize=sizeof o;
         o.hwndOwner=window;o.lpstrFile=path;o.nMaxFile=4096;
@@ -75,6 +89,7 @@ static LRESULT CALLBACK proc(HWND w,UINT msg,WPARAM wp,LPARAM lp){
     Rack* r=(Rack*)GetWindowLongPtrW(w,GWLP_USERDATA);if(!r)return DefWindowProcW(w,msg,wp,lp);
     if(msg==WM_COMMAND && HIWORD(wp)==BN_CLICKED){
         if(LOWORD(wp)==1)r->load();
+        if(LOWORD(wp)==3)r->save();
         if(LOWORD(wp)==2){r->set(defaults());r->changed_ui((1u<<N)-1);r->sync_ui();}
         return 0;
     }
@@ -117,7 +132,9 @@ static bool parent_gui(Plugin p,const clap_window_t* win){
         SendMessageW(c,WM_SETFONT,(WPARAM)GetStockObject(DEFAULT_GUI_FONT),TRUE);return c;
     };
     add(L"STATIC",L"IWEELEES     /     NOVA RACK",16,16,216,23,0);
-    add(L"BUTTON",L"Открыть пресет .nvr",264,9,202,28,1);add(L"BUTTON",L"Сброс",475,9,105,28,2);
+    add(L"BUTTON",L"Открыть .nvr",220,9,121,28,1);
+    add(L"BUTTON",L"Сохранить .nvr",347,9,137,28,3);
+    add(L"BUTTON",L"Сброс",490,9,90,28,2);
     for(int i=0;i<N;i++){
         int x=16+295*(i/9),y=53+50*(i%9);
         r->labels[i]=add(L"STATIC",L"",x,y,266,18,20+i);
