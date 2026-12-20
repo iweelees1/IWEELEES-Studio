@@ -9,7 +9,8 @@ if not exist "%~dp0nova_panel.py" goto :missing
 if not exist "%~dp0bandlink_core.py" goto :missing
 if not exist "%~dp0bandlink_panel.py" goto :missing
 if not exist "%~dp0studio_ui.py" goto :missing
-echo IWEELEES STUDIO   /   0.4.0   /   Windows x64
+for %%F in (mix_panel.py rack_core.py offline_voice.py fl_inventory.py ..\engine\build.py) do if not exist "%~dp0%%F" goto :missing
+echo IWEELEES STUDIO   /   0.5.0   /   Windows x64
 echo.
 set "IW_TRIED="
 :locate

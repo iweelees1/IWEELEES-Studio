@@ -5,6 +5,7 @@ on:
     branches: [main]
     paths:
       - 'studio-alpha/**'
+      - 'engine/**'
 
 permissions:
   contents: read

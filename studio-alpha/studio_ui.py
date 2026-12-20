@@ -58,7 +58,7 @@ QPushButton#nav:hover {background:#1d1d28;color:white;}
 QPushButton#nav:checked {background:qlineargradient(x1:0,y1:0,x2:1,y2:0,stop:0 @soft,stop:1 #201d2f);
     color:#fff;border:1px solid @soft;border-left:3px solid @edge;padding-left:10px;}
 QPushButton#main:disabled,QPushButton#ghost:disabled,QPushButton:disabled {color:#8e8c9e;background:#1b1b24;border-color:#292936;}
-QLineEdit,QPlainTextEdit,QSpinBox,QDateEdit,QDateTimeEdit,QComboBox {
+QLineEdit,QPlainTextEdit,QSpinBox,QDoubleSpinBox,QDateEdit,QDateTimeEdit,QComboBox {
     background:#101017;color:#f5f4fa;padding:8px 10px;border-radius:8px;border:1px solid #363645;
     selection-background-color:@base;placeholder-text-color:#9896ab;}
 QLineEdit#search {background:#191922;border-radius:10px;}
@@ -81,6 +81,10 @@ QHeaderView {background:transparent;}
 QPushButton::menu-indicator {subcontrol-position:right center;right:4px;}
 QPushButton#menu {padding-right:24px;}
 QHeaderView::section {background:#1d1d28;color:#b7b5c7;font:600 9pt "Segoe UI";text-align:left;padding:9px;border:0;}
+QTabWidget::pane {border:0;background:#0d0d12;}
+QTabBar::tab {font:600 10pt "Segoe UI";background:#171720;color:#b6b6c7;padding:9px 12px;margin-right:4px;border-radius:8px;}
+QTabBar::tab:hover {color:white;background:#22222f;}
+QTabBar::tab:selected {color:#fff;background:@soft;border-bottom:2px solid @edge;}
 QSlider {background:transparent;border:none;min-height:20px;}
 QSlider::groove:horizontal {background:#3d3c50;height:4px;border-radius:2px;}
 QSlider::sub-page:horizontal {background:@edge;border-radius:2px;}
@@ -143,7 +147,7 @@ PATHS = {
     "mute":"M3 9h4l5-5v16l-5-5H3zM16 10l5 5M16 15l5-5",
     "list":"M4 6h1m4 0h11M4 12h1m4 0h11M4 18h1m4 0h11",
 }
-NAV = ("home","track","audio","art","video","plan","stats","link","nova","gear")
+NAV = ("home","track","audio","art","video","plan","stats","link","nova","gear","audio")
 
 
 def raster(svg, n):

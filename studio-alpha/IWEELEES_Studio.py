@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""IWEELEES STUDIO 0.4.0 • локальная сборка и настольная студия.
+"""IWEELEES STUDIO 0.5.0 • локальная сборка и настольная студия.
 Без аргументов исходник собирает Windows-установщик. --run запускает из исходников.
 --self-test проверяет интерфейс и данные во временной папке.
 """
@@ -24,7 +24,7 @@ from contextlib import closing
 from decimal import Decimal, InvalidOperation
 from pathlib import Path
 
-VERSION = "0.4.0"
+VERSION = "0.5.0"
 ARTIST = "IWEELEES"
 PRODUCT = "IWEELEES STUDIO"
 SETUP = "IWEELEES_STUDIO_Setup.exe"
@@ -33,7 +33,7 @@ FROZEN = bool(getattr(sys, "frozen", False))
 LOCAL = Path(os.environ.get("LOCALAPPDATA") or str(Path.home() / ".local" / "share"))
 INSTALL = LOCAL / "Programs" / "IWEELEES Studio"
 DATA = LOCAL / "IWEELEES Studio" / "Data"
-REQ = ("PySide6==6.8.3", "pyinstaller==6.13.0", "imageio-ffmpeg==0.6.0", "segno==1.6.6")
+REQ = ("PySide6==6.8.3", "pyinstaller==6.13.0", "imageio-ffmpeg==0.6.0", "segno==1.6.6", "numpy==2.2.6")
 TEST = "--self-test" in sys.argv
 flags = getattr(subprocess, "CREATE_NO_WINDOW", 0)
 
@@ -58,7 +58,8 @@ def build():
         py = str(root / "env" / "Scripts" / "python.exe")
         appfile = root / "studio.py"
         shutil.copyfile(src, appfile)
-        for name in ("studio_logic.py", "nova_panel.py", "bandlink_core.py", "bandlink_panel.py", "studio_ui.py"):
+        for name in ("studio_logic.py", "nova_panel.py", "bandlink_core.py", "bandlink_panel.py", "studio_ui.py",
+                     "rack_core.py","mix_panel.py","fl_inventory.py","offline_voice.py"):
             shutil.copyfile(src.with_name(name), root / name)
         def call(*args):
             try:
@@ -71,11 +72,12 @@ def build():
         print("1/4  Подготовка зависимостей", flush=True)
         call(py, "-I", "-m", "pip", "--isolated", "install", "--index-url", "https://pypi.org/simple",
              "--only-binary=:all:", "--disable-pip-version-check", *REQ)
+        call(sys.executable,"-I","-X","utf8","-u",src.parent.parent/"engine"/"build.py",root)
         print("2/4  Проверка исходников", flush=True)
         call(py, "-I", appfile, "--self-test", "--build-icon")
         print("3/4  Упаковка приложения", flush=True)
         call(py, "-I", "-m", "PyInstaller", "--paths", root, "--onefile", "--windowed", "--noupx", "--noconfirm",
-             "--icon", root / "studio.ico", "--name", Path(SETUP).stem, "--collect-all", "imageio_ffmpeg", "--copy-metadata", "segno", "--exclude-module", "tkinter",
+             "--add-data",str(root/"native")+";native", "--icon", root / "studio.ico", "--name", Path(SETUP).stem, "--collect-all", "imageio_ffmpeg", "--copy-metadata", "segno", "--exclude-module", "tkinter",
              "--exclude-module", "PySide6.QtWebEngineCore", "--exclude-module", "PySide6.QtWebEngineWidgets",
              appfile)
         built = root / "dist" / SETUP
@@ -125,6 +127,7 @@ from nova_panel import NovaPanel
 import bandlink_core as bl
 from bandlink_panel import BandPanel
 import studio_ui as ui
+from mix_panel import MixPanel
 
 STAGES = ["Идея","Аранжировка","Запись","Сведение","Мастеринг","Готов к релизу","На модерации","Выпущен"]
 CHANNELS = ["Задача","Релиз",*bl.CHANNELS]
@@ -432,6 +435,11 @@ class Store:
                 if tid:
                     z.writestr("track.json",json.dumps(dict(track),ensure_ascii=False,indent=2))
                     z.writestr("lyrics.txt",track["lyrics"])
+                    mix=self.get(f"mix.5.{tid}")
+                    if mix:
+                        z.writestr("mix/settings.json",mix)
+                        for j,file in enumerate(json.loads(mix).get("sources",[])):
+                            if file: files["mix/"+str(j)+"_"+Path(file).name]=Path(file)
                     z.writestr("bandlink.json",json.dumps(self.band.archive(tid),ensure_ascii=False,indent=2))
                     for name,p in files.items():
                         if p.is_file() and p.resolve()!=Path(dest).resolve():
@@ -449,6 +457,10 @@ class Store:
                     for p in (self.home/"Covers").glob("*.jpg"):
                         if p.is_file():
                             z.write(p,"Covers/"+p.name)
+                root=self.home/"Mixes"
+                for p in ((root/str(tid)) if tid else root).glob("*/**/*"):
+                    if p.is_file() and not p.is_symlink() and p.suffix.lower() in (".wav",".nvr") and not p.name.startswith(("Listen-","Difference-","Source.")):
+                        z.write(p,"Mixes/"+p.relative_to(root).as_posix())
                 z.writestr("README.txt","IWEELEES STUDIO "+VERSION+"\n"+
                     ("Проект без внешних сэмплов FL Studio. Пропущено " + str(skipped) if tid else
                      "База и обложки. Аудио и FLP хранятся по исходным путям. Закрой программу перед восстановлением."))
@@ -594,9 +606,9 @@ class Studio(QMainWindow):
         self.work.addWidget(self.stack,1)
         self.nav=[]
         self.groups=[]
-        self.names=["Главная","Проект","Аудио","Обложка","Сниппет","План","FreshTunes","BandLink","Nova AI","Настройки"]
+        self.names=["Главная","Проект","Аудио","Обложка","Сниппет","План","FreshTunes","BandLink","Nova AI","Настройки","Сведение"]
         builders=[self.home_ui,self.track_ui,self.music_ui,self.cover_ui,self.video_ui,self.plan_ui,
-                  self.report_ui,self.band_ui,self.nova_ui,self.options_ui]
+                  self.report_ui,self.band_ui,self.nova_ui,self.options_ui,self.mix_ui]
         for i,fn in enumerate(builders):
             if i in (0,5,8):
                 self.rail.addSpacing(8)
@@ -617,6 +629,8 @@ class Studio(QMainWindow):
             viewport.setWidget(page)
             viewport.setFrameShape(QFrame.Shape.NoFrame)
             self.stack.addWidget(viewport)
+        self.rail.removeWidget(self.nav[10])
+        self.rail.insertWidget(self.rail.indexOf(self.nav[2])+1,self.nav[10])
         self.player_ui(base)
         self.sync_logo()
         self.set_accent(self.theme)
@@ -644,14 +658,14 @@ class Studio(QMainWindow):
 
     def adapt(self):
         narrow=self.width()<1140
-        low=self.height()<735
+        low=self.height()<785
         self.side.setFixedWidth(178 if narrow else 214)
         if self.logo.width()!=(35 if narrow else 44):
             self.logo.setFixedSize(35 if narrow else 44,35 if narrow else 44)
             self.sync_logo()
         pad=10 if narrow or low else 16
         self.rail.setContentsMargins(pad,pad+3,pad,pad)
-        self.rail.setSpacing(2 if low else 5)
+        self.rail.setSpacing(1 if low else 4)
         for g in self.groups:
             g.setVisible(not low)
         margin=15 if narrow or low else 28
@@ -686,9 +700,13 @@ class Studio(QMainWindow):
             self.current.maximumWidth()-46).replace("&","&&"))
         self.current.setToolTip(name+"  ·  Выбрать другой проект  ·  Ctrl+F")
 
+    def mix_ui(self,v):
+        self.mix=MixPanel(self,sys.modules[__name__])
+        v.addWidget(self.mix)
+
     def goto(self,i):
         self.nav[self.stack.currentIndex()].setChecked(True)
-        if i in (1,3,4) and self.tid is None:
+        if i in (1,3,4,10) and self.tid is None:
             if not self.new_track():
                 return
         if not self.save():
@@ -707,6 +725,8 @@ class Studio(QMainWindow):
             self.refresh_report()
         elif i==7:
             self.band_panel.bind(self.tid)
+        elif i==10:
+            self.mix.refill()
         if i==8 and not TEST:
             self.nova_panel.probe()
         self.head.setText("Студия" if i==0 else self.names[i])
@@ -1072,6 +1092,7 @@ class Studio(QMainWindow):
             self.focus_btn.click()
         self.tid=tid
         self.nova_panel.bind(tid)
+        self.mix.bind(tid)
         r=self.song()
         self.photo=None
         self.photo_path=""
@@ -2118,6 +2139,11 @@ class Studio(QMainWindow):
                 QApplication.restoreOverrideCursor()
             QMessageBox.information(self,PRODUCT,"Архив создан.\n"+dest+("\nПропущено\n"+"\n".join(skipped) if skipped else ""))
     def closeEvent(self,event):
+        if self.mix.job is not None:
+            self.mix.stop()
+            self.status.setText("Останавливаю сведение…")
+            return event.ignore()
+        self.mix.save()
         if self.video and self.video.state()!=QProcess.ProcessState.NotRunning:
             warn(self,"Дождись завершения экспорта видео.")
             return event.ignore()
@@ -2420,12 +2446,61 @@ def check_bandlink(win,k,folder):
     win.s.put("DELETE FROM track WHERE id=?",other)
 
 
+def check_mix(win,folder,k):
+    import rack_core as rc
+    import numpy as np
+    from offline_voice import Recognizer
+    win.goto(10)
+    m=win.mix
+    require(m.tid==k,"Сведение · проект")
+    files=[]
+    for i,f in enumerate((220,97)):
+        t=np.arange(96000)/48000
+        x=.21*np.sin(t*2*math.pi*f)*(.6+.4*np.sin(t*24))
+        file=folder/("Сигнал"+str(i)+".wav")
+        rc.wav(file,np.stack((x,.86*x),axis=1),lambda:None)
+        files.append(str(file))
+    m.refill(files)
+    m.set_ref(0,files[1])
+    m.run("three")
+    wait_until(lambda:m.job is None,90000)
+    require(len(m.result.get("versions",[]))==3,"Сведение · "+m.status.toolTip())
+    m.blind.click()
+    m.choose(1)
+    require(m.style.currentIndex()==2 and not m.blind.isChecked(),"Слепой выбор")
+    value=m.params["Vocal"]["pan"]
+    m.controls["pan"][1].setValue(11)
+    m.controls["pan"][0].click()
+    m.run("analyze")
+    wait_until(lambda:m.job is None,30000)
+    m.accept_all()
+    require(m.params["Vocal"]["pan"]==11 and m.proposal is not None,"Защищённая панорама")
+    m.description.setText("Эффект телефона")
+    m.create_fx()
+    require(m.params["Vocal"]["cut"]==380,"Сборка эффекта")
+    m.undo()
+    require(m.params["Vocal"]["cut"]!=380,"Отмена эффекта")
+    m.style.setCurrentIndex(1)
+    m.start.setValue(.6)
+    m.end.setValue(.9)
+    m.run("one")
+    wait_until(lambda:m.job is None,60000)
+    require(len(m.result["versions"])==1,"Ручное сведение · "+m.status.toolTip())
+    m.bind(None)
+    m.bind(k)
+    require(m.params["Vocal"]["pan"]==11 and Path(m.current()["path"]).exists(),"Сохранение микса")
+    rec=Recognizer()
+    try: require(not rec.recognize(bytes(32000),lambda:None),"Проверка Vosk")
+    finally: rec.close()
+    print("IWTEST Qt: three mix modes, blind choice, restore, plugin and local Vosk",flush=True) if sys.stdout else None
+
+
 def checks(app):
     with tempfile.TemporaryDirectory(prefix="iw-test-",ignore_cleanup_errors=True) as temp:
         folder=Path(temp)
         s=Store(folder/"Тест музыки")
         win=Studio(s)
-        require(win.stack.count()==10 and win.tid is None,"Первый запуск")
+        require(win.stack.count()==11 and win.tid is None,"Первый запуск")
         k=s.add("Демо")
         win.load_track(k)
         win.lyrics.setPlainText("Первая строка")
@@ -2436,7 +2511,7 @@ def checks(app):
         require(s.one("SELECT lyrics FROM revision WHERE tid=?",k)[0]=="Первая строка","История версий")
         win.search.setText("ВТОРАЯ")
         require(win.library.rowCount()==1,"Поиск по кириллице")
-        for i in range(10):
+        for i in range(11):
             win.goto(i)
             require(win.stack.currentIndex()==i,"Раздел "+str(i))
         check_nova(win,k)
@@ -2470,6 +2545,7 @@ def checks(app):
         result=subprocess.run(cmd,capture_output=True,timeout=100,creationflags=flags)
         require(result.returncode==0 and movie.exists() and movie.stat().st_size>1500,
                 "Экспорт MP4 "+result.stderr.decode(errors="replace")[-360:])
+        check_mix(win,folder,k)
         for tid,name in ((None,"db.zip"),(k,"track.zip")):
             zip_path=folder/name
             s.backup(zip_path,tid)

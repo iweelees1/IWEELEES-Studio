@@ -157,6 +157,16 @@ def exercise(home):
     preview(win,"art",1130)
     win.goto(8)
     preview(win,"nova",1130)
+    win.goto(10)
+    settle()
+    for i in range(5):
+        win.mix.tabs.setCurrentIndex(i)
+        settle()
+        view=win.mix.tabs.currentWidget()
+        print("layout mix page",i,view.horizontalScrollBar().maximum(),view.verticalScrollBar().maximum())
+        assert not view.horizontalScrollBar().maximum()
+        if i in (0,2,4):
+            preview(win,"rack"+str(i),1080)
     inspect(win,1920,1080)
     win.close()
     s.db.close()
