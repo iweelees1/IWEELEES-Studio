@@ -32,6 +32,6 @@ jobs:
         run: |
           python -I -m pip install --only-binary=:all: -r studio-alpha/requirements.txt
       - name: Exercise desktop layouts with temporary projects
-        run: python -I -X utf8 -u tests/design_windows.py
+        run: python -I -X utf8 -u tests/design_windows.py --preview
       - name: Skip intermediate versions with test databases from real releases
         run: python -I -X utf8 -u tests/upgrade_windows.py

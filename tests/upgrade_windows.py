@@ -2,7 +2,8 @@
 from pathlib import Path
 import argparse, sqlite3, sys, tempfile, subprocess, hashlib
 ROOT=Path(__file__).resolve().parents[1]
-releases={"0.2.0":"b27dbbf552f094d3095bbfd9f719d07d8d63cd27",
+releases={"0.5.0":"dd7f53b709b4358841e7315e7dca87f8057becdb",
+          "0.2.0":"b27dbbf552f094d3095bbfd9f719d07d8d63cd27",
           "0.3.0":"58e5fa4821e10c400241002682ef8c6ecd94ee3e",
           "0.4.0":"4323efaff97153da3a69640ff1c76a7324a7590e"}
 

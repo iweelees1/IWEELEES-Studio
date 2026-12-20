@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import struct
+from PySide6.QtGui import QConicalGradient, QFont, QImageReader
 from pathlib import Path
 
 from PySide6.QtCore import Qt, QSize, QRectF, QPointF, QByteArray, QBuffer, QIODevice
@@ -13,21 +14,29 @@ from PySide6.QtWidgets import (QCheckBox, QFrame, QLabel, QSizePolicy, QSlider, 
 
 # Primary, bright edge, on-dark text, selected surface, deep shadow, secondary light.
 THEMES = {
-    "Фиолетовый": ("#7944e7", "#a673ff", "#c6abff", "#332350", "#2c1653", "#796bff"),
+    "Фиолетовый": ("#7748ed", "#a673ff", "#c6abff", "#332350", "#2c1653", "#796bff"),
     "Синий": ("#245ad4", "#558eff", "#9bcaff", "#192e54", "#102753", "#50c7ff"),
     "Мята": ("#087367", "#26bda4", "#79efcd", "#123934", "#073632", "#2aa3d1"),
 }
 
 _RULES = """
 QWidget {background:#0d0d12;color:#f4f3fa;font:10pt "Segoe UI";selection-background-color:@base;selection-color:white;}
-QFrame#side {background:#121218;border-right:1px solid #23232f;}
-QFrame#player {background:#15151e;border-top:1px solid #30303e;}
+QFrame#side {background:#13131d;border-right:1px solid #23232f;}
+QFrame#player {background:#171622;border-top:1px solid #30303e;}
 QFrame#panel {background:#171720;border:1px solid #2c2c39;border-radius:15px;}
 QFrame#subtle {background:#101018;border-radius:11px;}
 QWidget#transparent, QLabel, QCheckBox {background:transparent;}
-QLabel#h1 {font:700 20pt "Segoe UI";}
+QPushButton#pill {text-align:left;padding:9px 13px;border-radius:10px;border:1px solid #343144;background:#201e2b;}
+QPushButton#pill:hover {background:@soft;border-color:@edge;}
+QPushButton#planCard {font:600 10pt "Segoe UI";padding:11px;text-align:left;background:#211f2e;border:1px solid #3a364d;border-radius:11px;}
+QPushButton#planCard:hover {border-color:@edge;}
+QTableWidget#records {background:#16161f;border:1px solid #2c2a3b;border-radius:15px;padding:3px;outline:none;}
+QTableWidget#records::item {padding:5px 10px;border-bottom:1px solid #232332;}
+QTableWidget#records::item:selected {background:@soft;color:#fff;}
+QLabel#eyebrow {font:600 9pt "Segoe UI";letter-spacing:1.1px;color:@light;}
+QLabel#h1 {font:700 21pt "Segoe UI";}
 QLabel#h2 {font:600 12pt "Segoe UI";}
-QLabel#display {font:700 22pt "Segoe UI";}
+QLabel#display {font:700 27pt "Segoe UI";}
 QLabel#brand {font:800 12pt "Segoe UI";letter-spacing:1px;}
 QLabel#caption {font:600 8pt "Segoe UI";letter-spacing:2.5px;color:#9997ad;}
 QLabel#section {font:600 8pt "Segoe UI";letter-spacing:1.35px;color:#9795a9;padding:5px 8px;}
@@ -119,6 +128,8 @@ def stylesheet(theme="Фиолетовый"):
 
 # Paths share a 24-unit grid. No system emoji or icon font is required.
 PATHS = {
+    "live":"M2 12h3l3-7 4 14 3-10 2 3h5 M19 4v4m-2-2h4",
+    "pin":"M8 3h10l-2 4v4l3 4H5l3-4V7L6 3zM12 15v6",
     "home":"M3 4h7v6H3z M14 4h7v6h-7z M3 14h7v6H3z M14 14h7v6h-7z",
     "track":"M4 6h5m4 0h7M4 12h10m4 0h2M4 18h3m4 0h9M9 4v4h4V4zM14 10v4h4v-4zM7 16v4h4v-4z",
     "mix":"M3 6h7m4 0h7M3 12h2m4 0h12M3 18h12m4 0h2M10 4h4v4h-4zM5 10h4v4H5zM15 16h4v4h-4z",
@@ -148,7 +159,7 @@ PATHS = {
     "mute":"M3 9h4l5-5v16l-5-5H3zM16 10l5 5M16 15l5-5",
     "list":"M4 6h1m4 0h11M4 12h1m4 0h11M4 18h1m4 0h11",
 }
-NAV = ("home","track","audio","art","video","plan","stats","link","nova","gear","mix")
+NAV = ("home","track","audio","art","video","plan","stats","link","nova","gear","mix","live")
 
 
 def raster(svg, n):
@@ -301,73 +312,139 @@ class PositionSlider(QSlider):
 
 
 class Banner(QFrame):
-    """Decorative interference pattern, cached at the screen's device pixel ratio."""
+    """Record and sleeve drawn at device resolution. Only redraw on size or art change."""
     def __init__(self):
         super().__init__()
-        self.theme = next(iter(THEMES))
-        self.key = None
-        self.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
+        self.theme=next(iter(THEMES))
+        self.art=None
+        self.key=None
+        self.setMinimumHeight(206)
 
-    def paintEvent(self, event):
-        key = (self.size(), self.devicePixelRatioF(), self.theme)
-        if key != self.key:
-            self.background = self.render_background()
-            self.key = key
-        p = QPainter(self)
-        p.drawPixmap(0, 0, self.background)
+    def set_cover(self,path):
+        self.art=None
+        if path:
+            reader=QImageReader(str(path))
+            reader.setAutoTransform(True)
+            if reader.canRead():
+                reader.setScaledSize(QSize(512,512))
+                cover=reader.read()
+                if not cover.isNull(): self.art=QPixmap.fromImage(cover)
+        self.key=None
+        self.update()
+
+    def paintEvent(self,event):
+        key=(self.size(),self.devicePixelRatioF(),self.theme)
+        if key!=self.key:
+            self.key=key
+            self.surface=self.paint_album()
+        p=QPainter(self)
+        p.drawPixmap(0,0,self.surface)
         p.end()
 
-    def render_background(self):
-        w, h, dpr = self.width(), self.height(), self.devicePixelRatioF()
-        base, edge, light, soft, deep, second = THEMES[self.theme]
-        canvas = QPixmap(round(w*dpr), round(h*dpr))
-        canvas.setDevicePixelRatio(dpr)
-        canvas.fill(Qt.GlobalColor.transparent)
-        p = QPainter(canvas)
+    def paint_album(self):
+        w,h=self.width(),self.height()
+        d=self.devicePixelRatioF()
+        img=QPixmap(round(w*d),round(h*d))
+        img.setDevicePixelRatio(d)
+        img.fill(Qt.GlobalColor.transparent)
+        p=QPainter(img)
         p.setRenderHint(QPainter.RenderHint.Antialiasing)
-        cut = QPainterPath()
-        cut.addRoundedRect(QRectF(.5,.5,w-1,h-1), 18, 18)
+        p.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform)
+        base,edge,light,soft,deep,second=THEMES[self.theme]
+        cut=QPainterPath()
+        cut.addRoundedRect(QRectF(.7,.7,w-1.4,h-1.4),21,21)
         p.setClipPath(cut)
-        bg = QLinearGradient(0, 0, w, h)
-        for x, hue in ((0, "#1e1c2b"),(.41,"#1b182a"),(.78,deep),(1,"#11101d")):
-            bg.setColorAt(x, QColor(hue))
-        p.fillPath(cut, bg)
-        for x, y, rad, hue in ((.83,.38,.2,base),(.95,1,.15,second),(.61,1.4,.24,base)):
-            glow = QRadialGradient(w*x,h*y,w*rad)
-            tone = QColor(hue)
-            tone.setAlpha(112)
-            glow.setColorAt(0, tone)
-            tone.setAlpha(0)
-            glow.setColorAt(1, tone)
-            p.fillPath(cut, glow)
-        # Two folded ribbons of fine lines fade out behind the live controls.
+        bg=QLinearGradient(0,h,w,0)
+        for t,ink in [(0,"#171623"),(.3,"#1a1729"),(.59,deep),(.85,base),(1,"#15121e")]:
+            bg.setColorAt(t,QColor(ink))
+        p.fillPath(cut,bg)
+        for x,y,r,col in [(.72,.25,.33,edge),(.9,1.24,.25,second),(.58,1.1,.19,base)]:
+            g=QRadialGradient(w*x,h*y,w*r)
+            a=QColor(col)
+            a.setAlpha(165)
+            g.setColorAt(0,a)
+            a.setAlpha(0)
+            g.setColorAt(1,a)
+            p.fillPath(cut,g)
+        # Engraved lines fade toward the text column.
+        for j in range(41):
+            line=QPainterPath(QPointF(.31*w,h*(1.3+j*.008)))
+            line.cubicTo(w*.56,h*(.9-j*.026),w*.56,h*(.07+j*.027),w*1.03,h*(-.95+j*.045))
+            p.setPen(QPen(QColor(246,225,255,25+j//2),.72))
+            p.drawPath(line)
         p.save()
-        p.translate(w*.39,0)
-        p.scale(w*.61/640, h/200)
-        for layer in range(2):
-            for i in range(49):
-                t = i / 48
-                ink = QLinearGradient(0,0,640,0)
-                for x, hue in ((0,base),(.25,second),(.46,light),(.68,edge),(.87,light),(1,second)):
-                    c = QColor(hue)
-                    opacity = (0 if x==0 else (.28 if x<.3 else 1)) * (1 if layer==0 else .48)
-                    c.setAlpha(int((37 + 116*(1-t)**3)*opacity))
-                    ink.setColorAt(x,c)
-                pen = QPen(ink, .85 if i else 1.6)
-                p.setPen(pen)
-                wave = QPainterPath(QPointF(-2,138 + t*26))
-                if not layer:
-                    wave.cubicTo(139,210-t*130, 165,24+200*t, 311,95+62*t)
-                    wave.cubicTo(481,176-192*t, 436,-68+115*t, 650,51+128*t)
-                else:
-                    wave.cubicTo(208,50+115*t, 224,244-72*t, 386,113+44*t)
-                    wave.cubicTo(505,13+112*t, 570,215-176*t, 654,101-63*t)
-                p.drawPath(wave)
+        radius=min(.195*w,.95*h)
+        p.translate(w*.846,h*.53)
+        p.setPen(Qt.PenStyle.NoPen)
+        p.setBrush(QColor(4,3,12,180))
+        p.drawEllipse(QPointF(4,12),radius+7,radius+7)
+        sheen=QConicalGradient(0.,0.,-19.)
+        for t,tone in [(0,"#12121b"),(.09,"#282636"),(.16,"#070711"),(.225,"#423e55"),
+                 (.24,"#80789a"),(.271,"#39394e"),(.346,"#11101c"),(.45,"#080810"),
+                 (.52,"#333040"),(.62,"#0b0a13"),(.718,"#4a4359"),(.755,"#797194"),
+                 (.83,"#282233"),(.925,"#070710"),(1,"#12121b")]:
+            sheen.setColorAt(t,QColor(tone))
+        p.setBrush(sheen)
+        p.setPen(QPen(QColor(220,211,252,125),2.1))
+        p.drawEllipse(QPointF(0,0),radius,radius)
+        p.setBrush(Qt.BrushStyle.NoBrush)
+        for i in range(4,int(radius*.69)):
+            r=radius-i
+            p.setPen(QPen(QColor(0,0,5,148) if i%2 else QColor(242,226,255,24 if i%19 else 81),.76))
+            p.drawEllipse(QPointF(0,0),r,r)
+        label=radius*.292
+        stamp=QLinearGradient(-label,-label,label,label)
+        stamp.setColorAt(0,QColor(light))
+        stamp.setColorAt(.49,QColor(base))
+        stamp.setColorAt(1,QColor(deep))
+        p.setPen(QPen(QColor(16,12,27),3))
+        p.setBrush(stamp)
+        p.drawEllipse(QPointF(0,0),label,label)
+        p.setBrush(Qt.BrushStyle.NoBrush)
+        p.setPen(QPen(QColor(246,239,255,138),.75))
+        for n in (.79,.88): p.drawEllipse(QPointF(0,0),label*n,label*n)
+        p.setBrush(QColor("#171320"))
+        p.drawEllipse(QPointF(0,0),4.6,4.6)
         p.restore()
-        p.setPen(QPen(QColor(215,195,255,42),1))
+        if w>735 or self.art:
+            p.save()
+            p.translate(w*(.653 if w>850 else .712),h*.50)
+            p.rotate(-6.)
+            a=min(h*.773,w*.187)
+            p.scale(a/256,a/256)
+            p.translate(-128.,-128.)
+            p.setPen(Qt.PenStyle.NoPen)
+            for i in range(20,0,-1):
+                p.setBrush(QColor(7,3,19,13))
+                p.drawRoundedRect(QRectF(6-i,11-i,256+i*2,256+i*2),9,9)
+            box=QPainterPath()
+            box.addRoundedRect(QRectF(0,0,256,256),6,6)
+            p.setClipPath(box,Qt.ClipOperation.IntersectClip)
+            if self.art:
+                p.drawPixmap(0,0,256,256,self.art)
+            else:
+                foil=QLinearGradient(25,0,231,254)
+                for t,col in [(0,edge),(.19,soft),(.39,"#161227"),(.66,"#0b0b11"),(.95,deep),(1,second)]:
+                    foil.setColorAt(t,QColor(col))
+                p.fillPath(box,foil)
+                for i in range(52):
+                    m=QPainterPath(QPointF(-5,146+i*1.55))
+                    m.cubicTo(66,292+i*.65,196,88+i*3.5,260,188+i*.85)
+                    p.setPen(QPen(QColor(207,181,255,65+i*2),.95))
+                    p.drawPath(m)
+                p.drawPixmap(58,39,140,140,mark(420))
+                p.setFont(QFont("Segoe UI",9,QFont.Weight.DemiBold))
+                p.setPen(QColor("#ebe4ff"))
+                p.drawText(QRectF(0,138,256,25),Qt.AlignmentFlag.AlignCenter,"I W E E L E E S")
+            p.setPen(QPen(QColor(243,228,255,147),2))
+            p.setBrush(Qt.BrushStyle.NoBrush)
+            p.drawPath(box)
+            p.restore()
+        p.setPen(QPen(QColor(230,210,255,55),1.3))
+        p.setBrush(Qt.BrushStyle.NoBrush)
         p.drawPath(cut)
         p.end()
-        return canvas
+        return img
 
 
 def dot(index):

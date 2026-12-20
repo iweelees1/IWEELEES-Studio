@@ -77,6 +77,16 @@ def exercise(home):
     settle()
     assert win.library.rowCount()==5
     preview(win,"home",1440)
+    win.library.selectRow(3)
+    pinned=studio.selected(win.library)
+    win.pin.click()
+    assert studio.selected(win.library)==pinned and win.library.currentRow()==0
+    win.pin.click()
+    assert studio.selected(win.library)==pinned and not win._pins
+    win.library.selectRow(0)
+    win.mix_btn.click()
+    assert win.stack.currentIndex()==10 and win.tid==key
+    win.goto(0)
     win.search.setText("Эхо")
     assert win.library.rowCount()==1
     win.search.setFocus()
