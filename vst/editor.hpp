@@ -3,6 +3,8 @@ class RackView final : public EditorView {
     HWND panel=nullptr,sliders[N]{},labels[N]{},title=nullptr; WNDPROC prior=nullptr;
     HBRUSH bg=nullptr;HFONT font=nullptr,bold=nullptr;
     int page=0;
+    HWND stream=nullptr;
+    Feed& feed(){return static_cast<Fx*>(getController())->feed;}
     COLORREF tone()const{return RGB((recipe.color>>16)&255,(recipe.color>>8)&255,recipe.color&255);}
     void refresh(){
         for(int i=0;i<N;i++){
@@ -24,6 +26,13 @@ class RackView final : public EditorView {
             case WM_COMMAND:
                 if(LOWORD(wp)>=1&&LOWORD(wp)<=recipe.count){
                     r->page=LOWORD(wp)-1;r->refresh();return 0;
+                }
+                if(LOWORD(wp)>=70&&LOWORD(wp)<=73){
+                    int idx=LOWORD(wp)-70;
+                    bool on=r->feed().attach(idx);
+                    SetWindowTextW(r->stream,on?(idx==0?L"Live  /  Vocal":idx==1?L"Live  /  Beat":L"Live  /  Master"):
+                        (idx==3?L"Nova Live   /   Выкл.":L"Запусти Live в студии"));
+                    return 0;
                 }
                 if(LOWORD(wp)==5){
                     for(int i=0;i<N;i++)r->edit(i,norm(i,recipe.stage[r->page][i]));
@@ -50,13 +59,14 @@ class RackView final : public EditorView {
         controller->performEdit(id,value);controller->endEdit(id);
     }
     void clear(){
+        feed().detach();
         if(panel){KillTimer(panel,1);DestroyWindow(panel);panel=nullptr;}
         if(font){DeleteObject(font);font=nullptr;}
         if(bold){DeleteObject(bold);bold=nullptr;}
         if(bg){DeleteObject(bg);bg=nullptr;}
     }
 public:
-    RackView(Fx* fx):EditorView(fx){setRect(ViewRect(0,0,664,554));}
+    RackView(Fx* fx):EditorView(fx){setRect(ViewRect(0,0,664,599));}
     ~RackView()override{clear();}
     tresult PLUGIN_API isPlatformTypeSupported(FIDString type)override{
         return type&&!std::strcmp(type,kPlatformTypeHWND)?kResultOk:kResultFalse;
@@ -87,6 +97,9 @@ public:
             sliders[i]=add(L"SCROLLBAR",L"",x,y+22,300,17,50+i);
             SetScrollRange(sliders[i],SB_CTL,0,1000,FALSE);
         }
+        stream=add(L"STATIC",L"Nova Live   /   Выкл.",20,554,219,26,15);
+        const wchar_t* bus[]={L"Vocal",L"Beat",L"Master",L"Выкл."};
+        for(int i=0;i<4;i++)add(L"BUTTON",bus[i],250+98*i,549,92,32,70+i);
         refresh();SetTimer(panel,1,90,nullptr);ShowWindow(panel,SW_SHOW);
         return EditorView::attached(parent,type);
     }

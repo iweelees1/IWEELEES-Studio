@@ -21,7 +21,7 @@ def build(dest,validate=False):
     with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as temp:
         root=Path(temp)
         run=prepare(root)
-        for name in ["editor.hpp","effect.cpp"]: shutil.copy2(HERE/name,root/name)
+        for name in ["editor.hpp","effect.cpp","live.hpp"]: shutil.copy2(HERE/name,root/name)
         shutil.copy2(HERE.parent/"engine"/"engine.hpp",root/"engine.hpp")
         run("cmake","-S",".","-B","out","-A","x64")
         targets=["IWEffect"]+(["validator"] if validate else [])
@@ -44,6 +44,17 @@ def build(dest,validate=False):
                 (res/"rack.iw").write_bytes(struct.pack("<8s16sII64s54d",b"IWVST060",bytes(range(16)),
                         0xbd90ff,size,b"IWEELEES Voice",*(row*3)))
                 run(validator,str(bundle))
+                run(sys.executable,"-I","-X","utf8","-c",r"""
+import sys,ctypes as c
+dll=c.CDLL(sys.argv[1])
+assert dll.InitDll()
+dll.GetPluginFactory.restype=c.c_void_p
+assert dll.GetPluginFactory()
+data=(c.c_double*4)()
+assert not dll.iw_preflight(data)
+print('IWTEST Probe: peak, onset ms, block CPU percent, largest step',list(data))
+assert 0<data[0]<=1 and data[1]>=0 and data[2]>0
+""",str(win/bundle.name))
                 print("IWTEST VST3 validator passed, rack size",size,flush=True)
 
 if __name__=="__main__":

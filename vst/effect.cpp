@@ -40,11 +40,13 @@ static double plain(int idx,double x){
 static double norm(int idx,double x){
     auto c=controls[idx%N];return (x-c.lo)/(c.hi-c.lo);
 }
+#include "live.hpp"
 class Fx final : public SingleComponentEffect {
     Engine stages[3];
     std::atomic<double> knobs[3*N+1]{};
     bool active=false;
 public:
+    Feed feed;
     static FUnknown* create(void*){return static_cast<IComponent*>(new Fx);}
     tresult PLUGIN_API initialize(FUnknown* host) override {
         tresult r=SingleComponentEffect::initialize(host); if(r!=kResultOk)return r;
@@ -72,7 +74,7 @@ public:
     tresult PLUGIN_API setActive(TBool on) override {
         active=false;
         if(!on)return kResultOk;
-        if(!(processSetup.sampleRate>=1000&&processSetup.sampleRate<=1000000))return kResultFalse;
+        if(!(processSetup.sampleRate>=1000&&processSetup.sampleRate<=1536000))return kResultFalse;
         try{for(unsigned j=0;j<recipe.count;++j)stages[j].setup(processSetup.sampleRate);}
         catch(...){return kResultFalse;}
         active=true; return kResultOk;
@@ -120,6 +122,7 @@ public:
         if(!data.numSamples||!data.numInputs||!data.numOutputs)return kResultOk;
         if(!active||data.symbolicSampleSize!=kSample32||!data.inputs||!data.outputs||
            data.inputs[0].numChannels!=2||data.outputs[0].numChannels!=2)return kResultFalse;
+        auto clock=std::chrono::steady_clock::now();
         auto in=data.inputs[0].channelBuffers32; auto out=data.outputs[0].channelBuffers32;
         if(!in||!out||!in[0]||!in[1]||!out[0]||!out[1])return kResultFalse;
         for(unsigned s=0;s<recipe.count;s++){
@@ -134,6 +137,8 @@ public:
             if(!bypass)for(unsigned s=0;s<recipe.count;s++)stages[s].tick(a,b,a,b);
             out[0][frame]=a;out[1][frame]=b;
         }
+        if(feed.current.load())feed.push(out,data.numSamples,processSetup.sampleRate,
+            std::chrono::duration<double,std::micro>(std::chrono::steady_clock::now()-clock).count());
         return kResultOk;
     }
     IPlugView* PLUGIN_API createView(FIDString type) override;
