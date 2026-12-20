@@ -26,11 +26,14 @@ PAGES=[
     ("бэнд линк","бенд линк","бендлинк","банд линк","bandlink","ссылки"),
     ("нову","нова","нова ай","nova ai","чат","помощника"),
     ("настройки","параметры"),
-    ("сведение","микшер","микс","мастеринг","дорожки")
+    ("сведение","микшер","микс","мастеринг","дорожки"),
+    ("фл студио","фл студию","fl studio","фл")
 ]
 TABS=[PAGES[10],("саунд матч","референсы","sound match","референс"),
       ("пульт","регуляторы","эффекты"),("сравнение","результаты","мастера"),
-      ("плагины","фл студио","fl studio","конструктор","фл студию")]
+      ("плагины","каталог плагинов")]
+FL_TABS=[("проект фл","проверка проекта"),("нова лайв","nova live","мониторинг"),
+         ("миди","midi"),("конструктор","конструктор плагинов","vst3","конструктор vst3")]
 NUM=dict(zip(("ноль","один","два","три","четыре","пять","шесть","семь","восемь","девять","десять",
               "одиннадцать","двенадцать","тринадцать","четырнадцать","пятнадцать","шестнадцать",
               "семнадцать","восемнадцать","девятнадцать","двадцать"),range(21)))
@@ -321,11 +324,11 @@ class CommandDeck(QDialog):
         if not self.win.save(): raise ValueError("Сохрани карточку проекта")
         self.win.goto(i)
         if self.win.stack.currentIndex()!=i: raise ValueError("Не удалось перейти в раздел")
-        if tab is not None: self.mix.tabs.setCurrentIndex(tab)
+        if tab is not None and i in (10,11): (self.win.live if i==11 else self.mix).tabs.setCurrentIndex(tab)
 
     def switch(self,i,tab=None):
         orig=self.win.stack.currentIndex()
-        old=self.mix.tabs.currentIndex()
+        old=(self.win.live if orig==11 else self.mix).tabs.currentIndex()
         self.goto(i,tab)
         return lambda:self.goto(orig,old)
 
@@ -451,7 +454,10 @@ class CommandDeck(QDialog):
         where=re.sub(r"^(?:перейди (?:в|на)|покажи|открой|открыть)\s+(?:(?:вкладку|раздел)\s+)?","",cmd)
         for i,aliases in enumerate(PAGES):
             if where in aliases or where==clean(w.names[i]):
-                return Action("Открыть · "+w.names[i],w.nav[i],lambda:self.switch(i,0 if i==10 else None))
+                return Action("Открыть · "+w.names[i],w.nav[i],lambda:self.switch(i,0 if i in (10,11) else None))
+        for tab,aliases in enumerate(FL_TABS):
+            if where in aliases:
+                return Action("FL Studio · "+w.live.tabs.tabText(tab),w.nav[11],lambda:self.switch(11,tab))
         for tab,aliases in enumerate(TABS):
             if where in aliases:
                 return Action("Сведение · "+m.tabs.tabText(tab),w.nav[10],lambda:self.switch(10,tab))

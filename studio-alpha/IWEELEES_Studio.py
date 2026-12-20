@@ -64,7 +64,7 @@ def build():
         appfile = root / "studio.py"
         shutil.copyfile(src, appfile)
         for name in ("studio_logic.py", "nova_panel.py", "bandlink_core.py", "bandlink_panel.py", "studio_ui.py",
-                     "rack_core.py","mix_panel.py","fl_inventory.py","offline_voice.py","studio_link.py","vst_export.py","command_deck.py"):
+                     "rack_core.py","mix_panel.py","fl_inventory.py","offline_voice.py","studio_link.py","vst_export.py","live_panel.py","command_deck.py"):
             shutil.copyfile(src.with_name(name), root / name)
         def call(*args):
             try:
@@ -135,6 +135,7 @@ from bandlink_panel import BandPanel
 import studio_ui as ui
 from mix_panel import MixPanel
 from command_deck import CommandDeck
+from live_panel import LivePanel
 
 STAGES = ["Идея","Аранжировка","Запись","Сведение","Мастеринг","Готов к релизу","На модерации","Выпущен"]
 CHANNELS = ["Задача","Релиз",*bl.CHANNELS]
@@ -613,9 +614,9 @@ class Studio(QMainWindow):
         self.work.addWidget(self.stack,1)
         self.nav=[]
         self.groups=[]
-        self.names=["Пульт студии","Проект","Аудио","Обложка","Сниппет","План","FreshTunes","BandLink","Nova AI","Настройки","Сведение"]
+        self.names=["Пульт студии","Проект","Аудио","Обложка","Сниппет","План","FreshTunes","BandLink","Nova AI","Настройки","Сведение","FL Studio"]
         builders=[self.home_ui,self.track_ui,self.music_ui,self.cover_ui,self.video_ui,self.plan_ui,
-                  self.report_ui,self.band_ui,self.nova_ui,self.options_ui,self.mix_ui]
+                  self.report_ui,self.band_ui,self.nova_ui,self.options_ui,self.mix_ui,self.live_ui]
         for i,fn in enumerate(builders):
             if i in (0,5,8):
                 self.rail.addSpacing(8)
@@ -638,6 +639,8 @@ class Studio(QMainWindow):
             self.stack.addWidget(viewport)
         self.rail.removeWidget(self.nav[10])
         self.rail.insertWidget(self.rail.indexOf(self.nav[2])+1,self.nav[10])
+        self.rail.removeWidget(self.nav[11])
+        self.rail.insertWidget(self.rail.indexOf(self.nav[10])+1,self.nav[11])
         self.player_ui(base)
         self.deck=CommandDeck(self,sys.modules[__name__])
         self.nova_panel.commands=self.deck.receive
@@ -675,6 +678,9 @@ class Studio(QMainWindow):
         pad=10 if narrow or low else 16
         self.rail.setContentsMargins(pad,pad+3,pad,pad)
         self.rail.setSpacing(1 if low else 4)
+        for item in self.nav:
+            item.setFixedHeight(32 if low else 38)
+            item.setStyleSheet("padding:5px 9px" if low else "")
         for g in self.groups:
             g.setVisible(not low)
         margin=15 if narrow or low else 28
@@ -712,6 +718,10 @@ class Studio(QMainWindow):
             self.current.maximumWidth()-46).replace("&","&&"))
         self.current.setToolTip(name+"  ·  Выбрать другой проект  ·  Ctrl+F")
 
+    def live_ui(self,v):
+        self.live=LivePanel(self,sys.modules[__name__])
+        v.addWidget(self.live)
+
     def mix_ui(self,v):
         self.mix=MixPanel(self,sys.modules[__name__])
         v.addWidget(self.mix)
@@ -739,6 +749,8 @@ class Studio(QMainWindow):
             self.band_panel.bind(self.tid)
         elif i==10:
             self.mix.refill()
+        elif i==11:
+            self.live.sync()
         if i==8 and not TEST:
             self.nova_panel.probe()
         self.head.setText(self.names[i])
@@ -842,7 +854,7 @@ class Studio(QMainWindow):
             p.addSpacing(4)
             p.addWidget(label(title,"h2",True))
             p.addWidget(label(desc,"sub",True))
-            p.addStretch()
+            p.addWidget(ui.IntroArt(sym),1)
             p.addWidget(button(command,fn,"pill","arrow"))
             starts.addWidget(card,1)
         first.addLayout(starts,1)
@@ -868,6 +880,8 @@ class Studio(QMainWindow):
         side.addStretch()
         side.addWidget(label("ДАЛЬШЕ ПО ПЛАНУ","kicker"))
         self.plan_card=button("Создать задачу",self.open_next,"planCard","plan")
+        self.next_task=ui.ShortLabel("sub")
+        side.addWidget(self.next_task)
         side.addWidget(self.plan_card)
         desk.addWidget(self.session)
         self.due=ui.ShortLabel()
@@ -1177,6 +1191,7 @@ class Studio(QMainWindow):
         self.tid=tid
         self.nova_panel.bind(tid)
         self.mix.bind(tid)
+        self.live.bind(tid)
         r=self.song()
         self.photo=None
         self.photo_path=""
@@ -1781,6 +1796,8 @@ class Studio(QMainWindow):
         image_save(self.render_art(3000),p)
         self.s.put("UPDATE track SET cover=? WHERE id=?",str(p),self.tid)
         self.preview_cover()
+        self._covers.clear()
+        self._art_path=None
         self.status.setText("JPEG сохранён")
 
     def video_ui(self,v):
@@ -2007,6 +2024,8 @@ class Studio(QMainWindow):
         self.nav[5].setText("План"+(f"   ·   {n}" if n else ""))
         title=(e["due"][:16]+"   ·   "+e["channel"]) if e else "Создать задачу"
         self.plan_card.setText(self.plan_card.fontMetrics().elidedText(title,Qt.TextElideMode.ElideRight,188))
+        self.next_task.setText((e["title"]+"   ·   "+e["body"]) if e else "")
+        self.next_task.setVisible(bool(e))
         self.plan_card.setToolTip(e["title"]+"   ·   "+e["body"] if e else title)
         self.due.setText(("Ближайшее   /   "+e["due"]+"   ·   "+e["title"][:32]+"   ·   "+e["body"][:52]) if e else "В плане пока нет открытых задач.")
     def read_event(self):
@@ -2231,6 +2250,9 @@ class Studio(QMainWindow):
                 QApplication.restoreOverrideCursor()
             QMessageBox.information(self,PRODUCT,"Архив создан.\n"+dest+("\nПропущено\n"+"\n".join(skipped) if skipped else ""))
     def closeEvent(self,event):
+        if not self.live.shutdown():
+            self.status.setText("Завершаю операцию FL Studio…")
+            return event.ignore()
         if self.mix.job is not None:
             self.mix.stop()
             self.status.setText("Останавливаю сведение…")
@@ -2546,9 +2568,14 @@ def check_commands(win,k):
     d.mode.setCurrentIndex(2)
     win.goto(0)
     for i,cmd in enumerate(("главная","проект","аудио","обложка","сниппет","план","фреш тюнс",
-                            "бенд линк","чат","настройки","сведение")):
+                            "бенд линк","чат","настройки","сведение","фл студио")):
         d.receive("Нова, открой "+cmd)
         require(win.stack.currentIndex()==i,"Переход · "+cmd+" "+d.log.toPlainText()[-160:])
+    d.receive("открой конструктор")
+    require(win.stack.currentIndex()==11 and win.live.tabs.currentIndex()==3,"Конструктор")
+    d.receive("открой нова лайв")
+    require(win.live.tabs.currentIndex()==1,"Nova Live")
+    win.goto(10)
     before=win.mix.params["Vocal"]["gain"]
     d.receive("вокал тише на два")
     require(win.mix.params["Vocal"]["gain"]==before-2,"Изменение входа")
@@ -2652,7 +2679,7 @@ def checks(app):
         folder=Path(temp)
         s=Store(folder/"Тест музыки")
         win=Studio(s)
-        require(win.stack.count()==11 and win.tid is None,"Первый запуск")
+        require(win.stack.count()==12 and win.tid is None,"Первый запуск")
         k=s.add("Демо")
         win.load_track(k)
         win.lyrics.setPlainText("Первая строка")
@@ -2663,7 +2690,7 @@ def checks(app):
         require(s.one("SELECT lyrics FROM revision WHERE tid=?",k)[0]=="Первая строка","История версий")
         win.search.setText("ВТОРАЯ")
         require(win.library.rowCount()==1,"Поиск по кириллице")
-        for i in range(11):
+        for i in range(12):
             win.goto(i)
             require(win.stack.currentIndex()==i,"Раздел "+str(i))
         check_nova(win,k)

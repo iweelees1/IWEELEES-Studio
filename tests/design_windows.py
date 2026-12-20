@@ -178,6 +178,28 @@ def exercise(home):
         if i in (0,2,4):
             preview(win,"rack"+str(i),1080)
     win.mix.tabs.setCurrentIndex(0)
+    win.goto(11)
+    for i in range(4):
+        win.live.tabs.setCurrentIndex(i)
+        settle()
+        view=win.live.tabs.currentWidget()
+        print("layout FL page",i,view.horizontalScrollBar().maximum(),view.verticalScrollBar().maximum())
+        assert not view.horizontalScrollBar().maximum()
+        if i==3:
+            win.live.name.setText("Aurora")
+            win.live.phrase.setText("Тёплый голос")
+            win.live.add()
+            win.live.source.setCurrentIndex(1)
+            win.live.phrase.setText("Широкое эхо")
+            win.live.add()
+            assert len(win.live.stages)==2 and win.live.stages[0][1]["drive"]==21
+        preview(win,"fx"+str(i),1130)
+        win.resize(920,620)
+        settle()
+        assert not view.horizontalScrollBar().maximum(), (i,view.horizontalScrollBar().maximum())
+        win.resize(1440,900)
+        settle()
+    win.live.tabs.setCurrentIndex(0)
     studio.check_commands(win,key)
     print("IWTEST Nova: navigation, local chat, undo, hints and confirmation passed")
     inspect(win,1920,1080)

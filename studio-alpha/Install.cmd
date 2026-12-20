@@ -9,7 +9,7 @@ if not exist "%~dp0nova_panel.py" goto :missing
 if not exist "%~dp0bandlink_core.py" goto :missing
 if not exist "%~dp0bandlink_panel.py" goto :missing
 if not exist "%~dp0studio_ui.py" goto :missing
-for %%F in (command_deck.py mix_panel.py rack_core.py offline_voice.py fl_inventory.py studio_link.py vst_export.py ..\engine\build.py ..\vst\build_vst.py) do if not exist "%~dp0%%F" goto :missing
+for %%F in (command_deck.py mix_panel.py rack_core.py offline_voice.py fl_inventory.py studio_link.py vst_export.py live_panel.py ..\engine\build.py ..\vst\build_vst.py) do if not exist "%~dp0%%F" goto :missing
 echo IWEELEES STUDIO   /   0.6.0   /   Windows x64
 echo Для сборки из исходников нужны Git, CMake и MSVC x64 с Windows SDK.
 echo.

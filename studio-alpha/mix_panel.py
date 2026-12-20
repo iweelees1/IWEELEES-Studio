@@ -515,7 +515,7 @@ class MixPanel(QWidget):
         self.export({k+".nvr":rc.pack(self.params[k]) for k in rc.BUSES})
 
     def bridge(self):
-        self.inventory.setPlainText("В папке данных FL Studio открой Settings → Hardware, создай там IWEELEES и выбери её для экспорта. В MIDI Settings обнови список скриптов и выбери IWEELEES Studio - inventory для свободного порта. Строку IW-RACK из Script output скопируй и вставь кнопкой внизу. Обновление снимка — при перезагрузке скрипта или проекта.")
+        self.inventory.setPlainText("В папке данных FL Studio открой Settings → Hardware, создай там IWEELEES и выбери её для экспорта. В MIDI Settings обнови список скриптов и выбери IWEELEES Nova Live 0.6 для отдельного порта. Строку IW-RACK из Script output скопируй и вставь кнопкой внизу. Обновление снимка — при перезагрузке скрипта или проекта.")
         self.export({"device_IWEELEES.py":fl.BRIDGE.encode("utf8")})
 
     def paste(self):

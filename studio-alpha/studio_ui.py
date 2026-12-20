@@ -311,6 +311,77 @@ class PositionSlider(QSlider):
         self.setSliderDown(False)
 
 
+class IntroArt(QFrame):
+    """Three music miniatures for the first session. Collapse on short screens."""
+    def __init__(self,sym):
+        super().__init__()
+        self.sym=sym
+        self.setSizePolicy(QSizePolicy.Policy.Expanding,QSizePolicy.Policy.Ignored)
+        self.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
+
+    def paintEvent(self,event):
+        import math
+        if self.height()<48 or self.width()<90: return
+        p=QPainter(self)
+        p.setRenderHint(QPainter.RenderHint.Antialiasing)
+        p.translate(self.width()/2,self.height()/2)
+        k=min(self.width()/282,self.height()/155,1.5)
+        p.scale(k,k)
+        glow=QRadialGradient(0,0,115)
+        glow.setColorAt(0,QColor(118,76,238,83))
+        glow.setColorAt(1,QColor(97,57,218,0))
+        p.setPen(Qt.PenStyle.NoPen)
+        p.setBrush(glow)
+        p.drawEllipse(QPointF(0,0),114,114)
+        if self.sym=="folder":
+            p.rotate(-9)
+            for i in range(3):
+                p.save()
+                p.translate(15-i*15,15-i*15)
+                box=QLinearGradient(-57,-40,54,36)
+                box.setColorAt(0,QColor(["#513f91","#8060d8","#b199fb"][i]))
+                box.setColorAt(.61,QColor(["#261b47","#6741b6","#6734c4"][i]))
+                box.setColorAt(1,QColor("#211d49"))
+                p.setPen(QPen(QColor(215,198,255,136),.9))
+                p.setBrush(box)
+                p.drawRoundedRect(QRectF(-52,-34,104,68),8,8)
+                if i==2:
+                    for j in range(23):
+                        v=1.5+math.sin(j/22*math.pi)*(.3+.7*abs(math.cos(j*4.3)))*18
+                        p.setPen(QPen(QColor("#efeaff"),2,Qt.PenStyle.SolidLine,Qt.PenCapStyle.RoundCap))
+                        p.drawLine(QPointF(j*3.5-38,-v),QPointF(j*3.5-38,v))
+                p.restore()
+        elif self.sym=="list":
+            for i,y in enumerate((-35,0,35)):
+                p.setPen(QPen(QColor("#54426f"),.8))
+                p.setBrush(QColor("#201c33"))
+                p.drawRoundedRect(QRectF(-97+i*8,y-14,178,28),6,6)
+                source=QColor(["#9678ff","#59b1eb","#cb80f4"][i])
+                p.setBrush(source)
+                p.drawRoundedRect(QRectF(-92+i*8,y-9,18,18),4,4)
+                p.setPen(QPen(source,2))
+                for j in range(43):
+                    h=1+abs(math.sin((j+7)*(.54+i)))*math.sin(j/43*math.pi)*7
+                    x=-64+i*8+j*3.1
+                    p.drawLine(QPointF(x,y-h),QPointF(x,y+h))
+        else:
+            p.setBrush(Qt.BrushStyle.NoBrush)
+            for j in range(48):
+                b=j/48*math.tau
+                p.setPen(QPen(QColor(170+int(65*math.sin(b)),139+int(55*math.cos(b)),255,142),.85))
+                line=QPainterPath()
+                for i in range(131):
+                    t=i/130*math.tau
+                    r=47+10*math.cos(3*t+b)+5*math.sin(t*6-2*b)
+                    x=r*math.cos(t)*1.12
+                    y=r*math.sin(t)
+                    if i: line.lineTo(x,y)
+                    else: line.moveTo(x,y)
+                p.drawPath(line)
+            p.drawPixmap(-18,-18,36,36,icon("nova","#d3bfff").pixmap(88,88))
+        p.end()
+
+
 class Banner(QFrame):
     """Record and sleeve drawn at device resolution. Only redraw on size or art change."""
     def __init__(self):
@@ -432,10 +503,10 @@ class Banner(QFrame):
                     m.cubicTo(66,292+i*.65,196,88+i*3.5,260,188+i*.85)
                     p.setPen(QPen(QColor(207,181,255,65+i*2),.95))
                     p.drawPath(m)
-                p.drawPixmap(58,39,140,140,mark(420))
+                p.drawPixmap(58,30,140,140,mark(420))
                 p.setFont(QFont("Segoe UI",9,QFont.Weight.DemiBold))
                 p.setPen(QColor("#ebe4ff"))
-                p.drawText(QRectF(0,138,256,25),Qt.AlignmentFlag.AlignCenter,"I W E E L E E S")
+                p.drawText(QRectF(0,156,256,25),Qt.AlignmentFlag.AlignCenter,"I W E E L E E S")
             p.setPen(QPen(QColor(243,228,255,147),2))
             p.setBrush(Qt.BrushStyle.NoBrush)
             p.drawPath(box)
