@@ -32,6 +32,9 @@ int main(){
         auto& v=*(Bytes*)s->ctx;if(v.size()!=n)return -1;memcpy(ptr,v.data(),n);return n;}};
     assert(state->load(p,&in));auto ref=data;data.clear();assert(state->save(p,&out)&&ref==data);
     data[0]=0;assert(!state->load(p,&in));
+    for(double rate: {1000.,8000.,44100.5,192000.,768000.}) {
+        assert(p->activate(p,rate,1,512)); p->deactivate(p);
+    }
     assert(p->activate(p,48000,32,512)&&p->start_processing(p));
     auto start=(void*(*)(int))GetProcAddress(h,"iw_new");
     auto run=(void(*)(void*,float*,int,double*))GetProcAddress(h,"iw_run");

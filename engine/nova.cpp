@@ -18,7 +18,7 @@ static bool valid(const Preset& p){
     return true;
 }
 extern "C" __declspec(dllexport) Engine* iw_new(int rate){
-    if(rate<16000||rate>384000)return nullptr;
+    if(rate<1000||rate>1000000)return nullptr;
     try{Engine* a=new Engine;try{a->setup(rate);}catch(...){delete a;throw;}return a;}catch(...){return nullptr;}
 }
 extern "C" __declspec(dllexport) void iw_run(Engine* e,float* data,int frames,const double* knobs){
@@ -242,7 +242,7 @@ static Plugin make(const clap_plugin_factory_t*,const clap_host_t* h,const char*
             return true;},
         [](Plugin p){destroy_gui(p);delete rack(p);},
         [](Plugin p,double sr,uint32_t,uint32_t){
-            if(!(sr>=16000&&sr<=384000))return false;
+            if(!(sr>=1000&&sr<=1000000))return false;
             try{rack(p)->engine.setup(sr);return true;}catch(...){return false;}},
         [](Plugin){},[](Plugin){return true;},[](Plugin){},[](Plugin p){rack(p)->engine.reset();},process,
         [](Plugin,const char* ext)->const void*{
