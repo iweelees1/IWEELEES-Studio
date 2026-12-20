@@ -1802,6 +1802,10 @@ class Studio(QMainWindow):
 
 
     def save_active(self):
+        if self.stack.currentIndex()==10:
+            self.mix.save()
+            self.mix.tell("Настройки микса сохранены")
+            return
         if self.stack.currentIndex()==5:
             self.save_event()
         else:
@@ -2530,9 +2534,15 @@ def check_mix(win,folder,k):
     require(len(m.result["versions"])==1,"Ручное сведение · "+m.status.toolTip())
     m.bind(None)
     m.bind(k)
+    require(len(m.runs)==2,"История рендеров")
+    m.past(1)
+    require(len(m.result["versions"])==3,"Возврат к трём мастерам")
+    m.past(0)
     require(m.params["Vocal"]["pan"]==11 and Path(m.current()["path"]).exists(),"Сохранение микса")
     rec=Recognizer()
-    try: require(not rec.recognize(bytes(32000),lambda:None),"Проверка Vosk")
+    try:
+        require(not rec.command(bytes(32000),lambda:None)[0],"Проверка Vosk")
+        require(not rec.recognize(bytes(32000),lambda:None,True),"Грамматика Vosk")
     finally: rec.close()
     print("IWTEST Qt: three mix modes, blind choice, restore, plugin and local Vosk",flush=True) if sys.stdout else None
 

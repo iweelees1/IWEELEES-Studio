@@ -32,8 +32,8 @@ try:
         s=phrase.encode("utf-8")+b"\0"
         assert not lib.espeak_Synth(s,C.c_size_t(len(s)),0,1,0,1|4096,None,None)
         pcm=convert(bytes(buf),1,rate,"Int16")
-        result=rec.recognize(bytes(6400)+pcm+bytes(16000),lambda:None)
-        print("IWTEST Voice",phrase,"=>",result,flush=True)
+        result,tentative=rec.command(bytes(6400)+pcm+bytes(16000),lambda:None)
+        print("IWTEST Voice",phrase,"=>",result,"(confirm)" if tentative else "(open)",flush=True)
         if phrase==result: matches.append(phrase)
 finally:
     rec.close()

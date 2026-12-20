@@ -111,7 +111,7 @@ def ff(args,check):
         return data,log
 
 
-def read(path,check,start=0,end=0):
+def read(path,check,start=0,end=0,maximum=600):
     p=Path(path)
     if not p.is_file() or p.suffix.lower() not in core.AUDIO:
         raise ValueError(f"Выбери доступный аудиофайл · {p.name}")
@@ -119,9 +119,9 @@ def read(path,check,start=0,end=0):
     args=core.meter_args(p)
     args=args[:args.index("-af")]
     args[args.index("-i"):args.index("-i")]=["-ss",start]
-    data,_=ff([*args,"-t",min(601,end-start if end else 601),"-ar",RATE,"-ac",2,"-f","f32le","-"],check)
+    data,_=ff([*args,"-t",min(maximum+1,end-start if end else maximum+1),"-ar",RATE,"-ac",2,"-f","f32le","-"],check)
     result=np.frombuffer(data,dtype="<f4").reshape(-1,2)
-    if len(result)>600*RATE: raise ValueError("Лимит — 10 минут на дорожку. Выдели фрагмент.")
+    if len(result)>maximum*RATE: raise ValueError("Лимит — 10 минут на дорожку. Выдели фрагмент.")
     if len(result)<RATE//5 or not np.isfinite(result).all(): raise ValueError(f"{p.name} · недостаточно данных")
     return result
 
@@ -326,6 +326,10 @@ def render(state,mode,home,check,status):
     v,b=[read(f,check) for f in state["sources"]]
     v,b=align(v,b,state["offset"])
     status("Измеряю баланс, атаки и спектр…")
+    if mode!="analyze":
+        expected=(11 if mode=="three" else 5)*len(v)*6
+        if shutil.disk_usage(Path(home).parents[1]).free<expected+64*1024**2:
+            raise ValueError(f"Освободи около {expected/1024**2+64:.0f} МБ под WAV и сравнение")
     dry=v+b
     stats=[features(x) for x in [v,b,dry]]
     refs=[]
@@ -343,7 +347,7 @@ def render(state,mode,home,check,status):
     start,end=state["range"]
     base=dry
     if (start or end) and state.get("base"):
-        base=read(state["base"],check)
+        base=read(state["base"],check,maximum=610)
         if len(base)!=len(dry): raise ValueError("Длина прошлого микса отличается. Выбери исходники как основу.")
     root=Path(home)
     root.mkdir(parents=True,exist_ok=True)
@@ -387,10 +391,9 @@ def render(state,mode,home,check,status):
         result["params"]=result["versions"][0]["params"]
         status("Выравниваю громкость для сравнения…")
         same=min(m[0] - max(0,m[1]+1) for m in measurements)
-        preview=[]
         for i,(file,m) in enumerate(zip(masters,measurements)):
             check()
-            x=read(file,check)
+            x=read(file,check,maximum=610)
             y=x*amp(same-m[0])
             listen=temp/f"Listen-{i}.wav"
             wav(listen,y,check)

@@ -74,6 +74,8 @@ class CommandDeck(QDialog):
         self.mode.setCurrentIndex(1)
         self.mode.currentIndexChanged.connect(self.discard)
         self.speak=u.ui.Check("Озвучивать")
+        self.speak.setToolTip("Озвучивать подсказки и ответы на вопросы локальной модели")
+        win.nova_panel.answered.connect(self.answer)
         v.addLayout(u.uirow(u.label("Nova","h2"),self.mode,None,self.speak))
         self.log=QPlainTextEdit()
         self.log.setReadOnly(True)
@@ -129,6 +131,22 @@ class CommandDeck(QDialog):
             self.tts.stop()
             self.tts.say(str(msg)[:200])
 
+    def answer(self,text):
+        if self.isVisible() and self.speak.isChecked() and not self.mic:
+            self.note(text[:1000])
+
+    def ask_model(self,text):
+        n=self.win.nova_panel
+        if n.client.op or n.ask.toPlainText().strip() or n.attach.isChecked():
+            raise ValueError("Сначала заверши запрос, убери вложение или сохрани черновик в Nova AI.")
+        if not n.connected or n.model.currentText() not in n.names:
+            self.goto(8)
+            raise ValueError("Для свободного диалога выбери локальную модель в Nova AI и повтори запрос.")
+        if text.startswith(("/","нова,","nova,")): raise ValueError("Вопрос не должен содержать команду")
+        n.ask.setPlainText(text)
+        n.submit()
+        return "Жду ответа локальной модели."
+
     def cancel_mic(self):
         self.rec_timer.stop()
         if self.mic:
@@ -173,15 +191,21 @@ class CommandDeck(QDialog):
             pcm=convert(raw,fmt.channelCount(),fmt.sampleRate(),fmt.sampleFormat().name)
             check()
             if self.rec is None: self.rec=Recognizer()
-            return self.rec.recognize(pcm,check)
+            return self.rec.command(pcm,check)
         job=self.job=Worker(self,recognize)
         def finish():
             self.job=None
             self.listen.setEnabled(True)
             job.deleteLater()
             if job.isInterruptionRequested() or not self.isVisible(): return
-            if job.error or not job.result: return self.note(job.error or "Не расслышала. Попробуй ещё раз.")
-            self.receive(job.result)
+            if job.error or not job.result or not job.result[0]:
+                return self.note(job.error or "Не расслышала. Попробуй ещё раз.")
+            phrase,tentative=job.result
+            if tentative:
+                self.input.setText(phrase)
+                self.input.setFocus()
+                self.note("Проверь команду и нажми стрелку · "+phrase,False)
+            else: self.receive(phrase)
         job.finished.connect(finish)
         job.start()
 
@@ -256,7 +280,11 @@ class CommandDeck(QDialog):
         self.accept_btn.setEnabled(True)
 
     def context(self):
-        return (self.win.tid,self.win.stack.currentIndex(),self.mix.tabs.currentIndex(),self.mix.bus_name)
+        root=self.win.stack.currentWidget()
+        return (self.win.tid,self.win.stack.currentIndex(),self.mix.tabs.currentIndex(),self.mix.bus_name,
+                tuple(t.currentRow() for t in root.findChildren(QTableWidget)),
+                tuple(x.currentIndex() for x in root.findChildren(QComboBox)),
+                tuple(x.text() for x in root.findChildren(QLineEdit)))
 
     def commit(self):
         if not self.pending: return
@@ -279,7 +307,7 @@ class CommandDeck(QDialog):
                   "\nДоступные кнопки · "+buttons+
                   "\nЕщё · «найди проект …», «открой проект …», «громкость 40», «фрагмент с 30 до 45», "
                   "«вокал ясность 2», «защити эхо», «режим вместе», «до», «после», «разница», "
-                  "«выбери строку 2», «поле жанр = поп», «отмени». Команды не отправляются в модель.",False)
+                  "«выбери строку 2», «поле жанр = поп», «отмени». Для чата с локальной моделью скажи «спроси» и вопрос.",False)
 
     def buttons(self):
         page=self.win.stack.currentWidget()
@@ -432,6 +460,9 @@ class CommandDeck(QDialog):
             x=re.match(r"(?:открой|открыть) (?:проект )?(.+?)(?:,| и)? (?:возьми|подбери)",cmd)
             if x: key=self.find_project(x[1].strip(" ,"))[0]
             return self.latest(key,bool(re.search(r"(три|3) (вариант|мастер)",cmd)))
+        if cmd.startswith(("спроси ","вопрос ")):
+            text=cmd.split(" ",1)[1]
+            return Action("Спросить локальную модель · "+text,w.nav[8],lambda:self.ask_model(text),True)
         if cmd.startswith(("найди ","поиск ")):
             q=re.sub(r"^(?:найди|поиск) (?:проект )?","",cmd)
             return Action("Найти · "+q,w.search,lambda:self.search(q))
@@ -522,6 +553,8 @@ class CommandDeck(QDialog):
             if cmd.startswith(name+" "):
                 value=number(re.sub(r" (дб|гц|процентов|мс|децибел)$","",cmd[len(name)+1:]))
                 return Action(f"{bus} · {name} {value:g}",m.controls[k][1],lambda:self.adjust(bus,k,value))
+        if cmd.startswith(("темп ","жанр ","тональность ","название ")):
+            cmd="поле "+cmd.replace(" "," = ",1)
         if cmd.startswith("поле ") and "=" in cmd:
             name,value=[p.strip() for p in cmd[5:].split("=",1)]
             fields={"жанр":w.genre,"название":w.title,"тональность":w.ton,"темп":w.bpm,"bpm":w.bpm,"isrc":w.isrc}
@@ -543,7 +576,11 @@ class CommandDeck(QDialog):
         matches=[b for text,b in self.buttons() if label==text]
         if len(matches)==1:
             button=matches[0]
-            return Action("Раздел «"+w.names[page]+"» · нажать «"+label+"»"+
+            detail=""
+            if page==6: detail=" · кабинет FreshTunes или работа с выбранным CSV"
+            if page==7: detail=" · BandLink "+str(getattr(w.band_panel,"href","") or "")
+            if page==8: detail=" · локальный чат Nova, включая выбранную модель и отмеченные вложения"
+            return Action("Раздел «"+w.names[page]+"» · нажать «"+label+"»"+detail+
                           (" в проекте «"+w.title.text()+"»" if w.tid else ""),button,button.click,True)
         if matches: raise ValueError("Есть несколько одинаковых кнопок. Выбери нужную вручную.")
         raise ValueError("Не узнала команду. Скажи «команды» для списка.")

@@ -185,8 +185,8 @@ class MixPanel(QWidget):
         v.addLayout(u.uirow(u.label("Сдвиг голоса","muted"),self.offset,None,u.label("Цель авто","muted"),self.target))
         self.waves=Waves(self)
         c.addWidget(self.waves,1)
-        self.start=spin(0,600,.01,0,"с")
-        self.end=spin(0,600,.01,0,"с")
+        self.start=spin(0,610,.01,0,"с")
+        self.end=spin(0,610,.01,0,"с")
         for s in [self.start,self.end]: s.valueChanged.connect(lambda:self.waves.update())
         self.use_base=compact(u.combo(["Вне выделения · исходники","Вне выделения · прошлый мастер"]))
         c.addLayout(u.uirow(u.label("От","muted"),self.start,u.label("до","muted"),self.end,self.use_base))
@@ -248,12 +248,15 @@ class MixPanel(QWidget):
 
     def compare_ui(self,c):
         u=self.ui
+        self.history=compact(u.combo([]))
+        self.history.activated.connect(self.past)
+        self.runs=[]
         self.select=compact(u.combo([]))
         self.select.currentIndexChanged.connect(self.selected)
         self.blind=u.ui.Check("Слепой тест")
         self.blind.clicked.connect(self.shuffle)
         self.info=u.label("Сначала собери один или три мастера.","hint",True)
-        c.addLayout(u.uirow(self.select,self.blind))
+        c.addLayout(u.uirow(self.history,self.select,self.blind))
         c.addWidget(self.info)
         self.cards=[]
         for i in range(3):
@@ -342,6 +345,8 @@ class MixPanel(QWidget):
         self.end.setValue(state.get("range",[0,0])[1])
         self.use_base.setCurrentIndex(state.get("base_mode",0))
         self.result=state.get("last",{})
+        self.runs=json.loads(self.db.get(f"mix.history.{tid}","[]"))
+        self.fill_history()
         self.notes.setPlainText(self.result.get("report",""))
         self.blind.setChecked(False)
         self.shuffle()
@@ -564,7 +569,14 @@ class MixPanel(QWidget):
             self.job=None
             job.deleteLater()
             if job.error: return self.tell(job.error)
-            if tag!=self.tid: return self.tell("Операция завершена в другом проекте")
+            if tag!=self.tid:
+                result=job.result
+                if isinstance(result,dict) and result.get("versions"):
+                    saved=json.loads(self.db.get(f"mix.5.{tag}","{}"))
+                    saved["last"]={k:v for k,v in result.items() if k not in ("timeline","proposal","files")}
+                    saved["params"]=result["params"]
+                    self.db.setting(f"mix.5.{tag}",json.dumps(saved,ensure_ascii=False))
+                return self.tell("Операция завершена в другом проекте")
             self.tell("Готово")
             finish(job.result)
         job.finished.connect(done)
@@ -589,7 +601,12 @@ class MixPanel(QWidget):
                 self.remember()
                 self.params=deepcopy(result["params"])
             if result["versions"]:
+                result["created"]=time.strftime("%d.%m  %H:%M:%S")+"   /   "+str(len(result["versions"]))+" WAV"
                 self.result=result
+                snapshot={k:v for k,v in result.items() if k not in ("timeline","proposal","files")}
+                self.runs=[snapshot]+self.runs[:24]
+                self.db.setting(f"mix.history.{self.tid}",json.dumps(self.runs,ensure_ascii=False))
+                self.fill_history()
                 self.blind.setChecked(False)
                 self.shuffle()
                 self.tabs.setCurrentIndex(3)
@@ -599,7 +616,25 @@ class MixPanel(QWidget):
                 self.tell("Анализ готов · проверь рекомендации под графиком и на пульте")
             self.knobs_sync()
             self.save()
+        self.save()
         self.launch(lambda check,status:rc.render(state,mode,dest,check,status),finish)
+
+    def fill_history(self):
+        self.history.clear()
+        self.history.addItems([x["created"] for x in self.runs])
+        self.history.setVisible(len(self.runs)>1)
+        current=self.result.get("folder")
+        idx=next((i for i,x in enumerate(self.runs) if x["folder"]==current),0)
+        self.history.setCurrentIndex(idx)
+
+    def past(self,idx):
+        if not 0<=idx<len(self.runs): return
+        self.result=deepcopy(self.runs[idx])
+        self.blind.setChecked(False)
+        self.shuffle()
+        self.notes.setPlainText(self.result.get("report",""))
+        self.save()
+        self.tell("Просмотр сохранённого микса · нажми «Взять настройки» для его правки")
 
     def shuffle(self):
         self.order=list(range(len(self.result.get("versions",[]))))
@@ -667,5 +702,7 @@ class MixPanel(QWidget):
             self.tell("Мастер добавлен в «Аудио»" if added else "Уже добавлен или файл недоступен")
 
     def folder(self):
-        if self.result.get("folder") and Path(self.result["folder"]).is_dir(): self.ui.openfile(self.result["folder"])
+        if self.result.get("folder") and Path(self.result["folder"]).is_dir():
+            try: self.ui.openfile(self.result["folder"])
+            except OSError as e: self.tell(e)
         else: self.tell("Здесь появится папка после сведения")

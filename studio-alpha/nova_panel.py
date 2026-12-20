@@ -142,6 +142,7 @@ def action(text, handler, primary=False):
 
 
 class NovaPanel(QWidget):
+    answered = Signal(str)
     def __init__(self, store, track_source, client=None):
         super().__init__()
         self.store = store
@@ -465,6 +466,7 @@ class NovaPanel(QWidget):
                         self.memory.append(tid, question, self.last_answer)
                     except sqlite3.Error:
                         self.detail.setText("Не удалось сохранить диалог. Скопируй ответ перед сменой проекта.")
+                self.answered.emit(self.last_answer)
                 self.ask.clear()
                 self.attach.setChecked(False)
                 self.ask.setFocus()

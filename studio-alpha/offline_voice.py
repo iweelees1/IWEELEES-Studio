@@ -4,6 +4,18 @@ import os, ctypes as C, json
 import numpy as np
 
 
+SHORT = (
+    "стоп","пауза","продолжай","отмена","отмени","назад","помощь","команды","настройки",
+    "три мастера","три варианта","анализ","сведи","сведи трек","после","до","разница",
+    "режим вместе","режим авто","режим вручную","вокал тише","бит тише","вокал громче","бит громче",
+    *("открой "+s for s in ("главную","проект","текст","аудио","обложку","видео","план","календарь",
+       "фреш тюнс","бенд линк","чат","настройки","сведение","микс","пульт","сравнение","референсы","плагины")),
+    *("громкость "+s for s in ("десять","двадцать","тридцать","сорок","пятьдесят","шестьдесят","семьдесят")),
+    *("включи "+s+" дубль" for s in ("первый","второй","третий","четвёртый","пятый"))
+)
+GRAMMAR=json.dumps([*SHORT,"[unk]"],ensure_ascii=False).encode("utf8")
+
+
 def convert(raw,channels,rate,kind):
     dtype={"Float":np.float32,"Int16":np.int16,"Int32":np.int32,"UInt8":np.uint8}.get(kind)
     if not dtype or rate<8000 or channels<1: raise ValueError("Неподдерживаемый формат микрофона")
@@ -30,6 +42,7 @@ class Recognizer:
         ptr,string,number=C.c_void_p,C.c_char_p,C.c_int
         for name,result,args in [
                 ("model_new",ptr,[string]),("model_free",None,[ptr]),
+                ("recognizer_new_grm",ptr,[ptr,C.c_float,string]),
                 ("recognizer_new",ptr,[ptr,C.c_float]),("recognizer_free",None,[ptr]),
                 ("recognizer_accept_waveform",number,[ptr,string,number]),
                 ("recognizer_result",string,[ptr]),("recognizer_final_result",string,[ptr]),
@@ -49,8 +62,21 @@ class Recognizer:
             self.lib.vosk_model_free(self.model)
             self.model=None
 
-    def recognize(self,pcm,check):
-        r=self.lib.vosk_recognizer_new(self.model,16000.)
+    def command(self,pcm,check):
+        raw=self.recognize(pcm,check)
+        phrase=raw.removeprefix("нова ")
+        if phrase in SHORT or not raw or len(raw.split())>4 or phrase.startswith(
+            ("спроси ","вопрос ","собери ","создай ","найди ","нажми ","вокал ","бит ","темп ")):
+            return raw,False
+        check()
+        candidate=self.recognize(pcm,check,True)
+        if candidate in SHORT:
+            return candidate,True
+        return raw,False
+
+    def recognize(self,pcm,check,short=False):
+        r=(self.lib.vosk_recognizer_new_grm(self.model,16000.,GRAMMAR) if short else
+           self.lib.vosk_recognizer_new(self.model,16000.))
         if not r: raise RuntimeError("Не удалось запустить распознавание")
         try:
             parts=[]
