@@ -16,10 +16,35 @@ def prepare(root):
     run("git","-C","sdk","submodule","update","--init","--jobs","4","--depth","1","base","cmake","pluginterfaces","public.sdk")
     shutil.copy2(HERE/"CMakeLists.txt",root)
     return run
-if __name__=="__main__":
-    with tempfile.TemporaryDirectory() as temp:
+
+def build(dest,validate=False):
+    with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as temp:
         root=Path(temp)
         run=prepare(root)
+        for name in ["editor.hpp","effect.cpp"]: shutil.copy2(HERE/name,root/name)
+        shutil.copy2(HERE.parent/"engine"/"engine.hpp",root/"engine.hpp")
         run("cmake","-S",".","-B","out","-A","x64")
-        run("cmake","--build","out","--config","Release","--target","validator","sdk","--parallel","4")
-        print("IWTEST validator",list(root.rglob("validator.exe")))
+        targets=["IWEffect"]+(["validator"] if validate else [])
+        run("cmake","--build","out","--config","Release","--target",*targets,"--parallel","4")
+        plugin=next(root.glob("out/**/IWEffect.vst3"))
+        dest.mkdir(parents=True,exist_ok=True)
+        shutil.copy2(plugin,dest/"IWEffect.bin")
+        shutil.copy2(root/"sdk"/"LICENSE.txt",dest/"Steinberg-MIT.txt")
+        if validate:
+            validator=next(root.glob("out/**/validator.exe"))
+            import struct
+            for size in [1,3]:
+                bundle=root/f"Voice{size}.vst3"
+                win=bundle/"Contents"/"x86_64-win"
+                win.mkdir(parents=True)
+                shutil.copy2(plugin,win/bundle.name)
+                res=bundle/"Contents"/"Resources"
+                res.mkdir()
+                row=[-3,0,65,0,-1,2,2,-16,2.5,8,0,100,240,6,8,0,-1,24]
+                (res/"rack.iw").write_bytes(struct.pack("<8s16sII64s54d",b"IWVST060",bytes(range(16)),
+                        0xbd90ff,size,b"IWEELEES Voice",*(row*3)))
+                run(validator,str(bundle))
+                print("IWTEST VST3 validator passed, rack size",size,flush=True)
+
+if __name__=="__main__":
+    build(Path(sys.argv[1]).resolve()/"native" if len(sys.argv)>1 else HERE/"artifacts",len(sys.argv)==1)
