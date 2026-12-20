@@ -35,6 +35,8 @@ jobs:
       - name: Verify FL files, metering and MIDI using local fixtures
         run: python -I -X utf8 -u tests/connect_windows.py
       - name: Exercise desktop layouts with temporary projects
+        if: ${{ !cancelled() }}
         run: python -I -X utf8 -u tests/design_windows.py --preview
       - name: Skip intermediate versions with test databases from real releases
+        if: ${{ !cancelled() }}
         run: python -I -X utf8 -u tests/upgrade_windows.py

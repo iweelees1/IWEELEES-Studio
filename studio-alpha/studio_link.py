@@ -10,7 +10,8 @@ import studio_logic as core
 
 
 def snapshot(path,linked,extra,available,previous,check):
-    p=Path(path)
+    p=Path(path).resolve()
+    if extra: extra=str(Path(extra).resolve())
     if not p.is_file(): raise ValueError("Выбери существующий проект FL Studio")
     before=p.stat()
     info={"samples":[],"routes":0,"mix":{}}
@@ -22,7 +23,8 @@ def snapshot(path,linked,extra,available,previous,check):
     exports_only=set(files)
     nearby=[x for x in p.parent.iterdir() if x.suffix.lower()==".flp" and not x.is_symlink()]
     if len(nearby)<=1000: files.update(nearby)
-    linked_set={core.file_key(f) for f in linked}
+    # A short Windows TEMP or library path and its expanded name can refer to one export.
+    linked_set={core.file_key(Path(f).resolve()) for f in linked}
     candidates=[]
     same=defaultdict(list)
     lost,unresolved=[],[]
@@ -33,7 +35,7 @@ def snapshot(path,linked,extra,available,previous,check):
             continue
         test=Path(name)
         if not test.is_absolute(): test=p.parent/test
-        if test.is_file(): files.add(test)
+        if test.is_file(): files.add(test.resolve())
         else: lost.append(name)
     stats={}
     for f in sorted(files):

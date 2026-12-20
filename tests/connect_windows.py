@@ -32,7 +32,10 @@ def fixtures(root):
     b.write_bytes(a.read_bytes())
     before=f.read_bytes()
     new,diff,rows,info=link.snapshot(f,[a],"",[],data,lambda:None)
-    assert " = " in info and len(rows)==1 and Path(rows[0][2])==b
+    assert " = " in info,info
+    assert len(rows)==1,(rows,info)
+    assert Path(rows[0][2]).samefile(b),rows
+    assert not link.snapshot(f,[a.resolve(),b.resolve()],"",[],new,lambda:None)[2]
     assert "+ Эффект · Saturate" in diff and "− Эффект · Delay" in diff
     assert any("93 → 71" in l for l in diff)
     assert not link.snapshot(f,[a,b],"",[],new,lambda:None)[1]
