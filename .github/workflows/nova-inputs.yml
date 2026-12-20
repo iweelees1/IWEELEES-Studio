@@ -1,9 +1,10 @@
-name: Check Nova build inputs
+name: Nova native checks
 on:
   workflow_dispatch:
   push:
     branches: [main]
     paths:
+      - 'engine/**'
       - '.github/workflows/nova-inputs.yml'
 
 permissions:
@@ -11,7 +12,7 @@ permissions:
 
 jobs:
   build:
-    name: Verify upstream assets
+    name: Build and exercise CLAP
     runs-on: windows-2022
     timeout-minutes: 25
     env:
@@ -24,11 +25,4 @@ jobs:
         with:
           python-version: '3.12'
           architecture: x64
-      - name: Verify dependencies for the native build
-        shell: pwsh
-        run: |
-          curl.exe -fLsS --retry 2 'https://codeload.github.com/free-audio/clap/zip/refs/tags/1.2.6' -o clap.zip
-          python -I -m pip download --no-deps --only-binary=:all: vosk==0.3.45
-          curl.exe -fLsS --retry 2 'https://alphacephei.com/vosk/models/vosk-model-small-ru-0.22.zip' -o ru.zip
-          python -I -c "import pathlib,hashlib,zipfile; [print('IWTEST',p.name,p.stat().st_size,hashlib.sha256(p.read_bytes()).hexdigest(), [s for s in zipfile.ZipFile(p).namelist() if s.endswith('.dll') or 'LICENSE' in s]) for p in pathlib.Path('.').iterdir() if p.suffix in ('.zip','.whl')]"
-          git ls-remote https://github.com/free-audio/clap.git refs/tags/1.2.6
+      - run: python -I -u engine/build.py studio-alpha
