@@ -212,7 +212,7 @@ class NovaPanel(QWidget):
             self.presets.append(action(label, lambda text=prompt: self.insert_preset(text)))
         row(layout, *self.presets, None)
         self.ask = QPlainTextEdit()
-        self.ask.setPlaceholderText("Вопрос, тема трека или фрагмент текста…     Ctrl + Enter")
+        self.ask.setPlaceholderText("Вопрос или команда «/открой сведение»     Ctrl + Enter")
         self.ask.setMinimumHeight(68)
         self.ask.setMaximumHeight(105)
         layout.addWidget(self.ask)
@@ -230,7 +230,12 @@ class NovaPanel(QWidget):
         self.enter = QShortcut(QKeySequence("Ctrl+Return"), self.ask)
         self.enter.setContext(Qt.ShortcutContext.WidgetShortcut)
         self.enter.activated.connect(self.submit)
+        self.commands = None
+        self.ask.textChanged.connect(self.sync)
         self.sync()
+
+    def is_command(self):
+        return self.commands and self.ask.toPlainText().strip().casefold().startswith(("/", "нова,", "nova,"))
 
     def sync(self):
         op = self.client.op
@@ -243,7 +248,9 @@ class NovaPanel(QWidget):
         self.model.setVisible(bool(self.names))
         self.model.setEnabled(not busy)
         self.stop.setEnabled(busy or self.retry.isActive())
-        self.send.setEnabled(not busy and self.connected and self.model.currentText() in self.names)
+        command=bool(getattr(self,"commands",None) and self.is_command())
+        self.send.setText("Команда" if command else "Спросить Nova")
+        self.send.setEnabled((command and op not in ("chat","show")) or (not busy and self.connected and self.model.currentText() in self.names))
         self.ask.setReadOnly(op in ("chat", "show"))
         for widget in self.presets + [self.report, self.copy]:
             widget.setEnabled(op not in ("chat", "show"))
@@ -382,6 +389,11 @@ class NovaPanel(QWidget):
             self.detail.setText(f"Загружено {percent}% текущего файла. У модели несколько файлов.")
 
     def submit(self):
+        if self.is_command() and self.client.op not in ("chat","show"):
+            command=self.ask.toPlainText().strip()
+            self.ask.clear()
+            self.commands(command)
+            return
         if not self.send.isEnabled() or self.client.op:
             return
         name = self.model.currentText()

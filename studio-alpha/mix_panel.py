@@ -228,7 +228,7 @@ class MixPanel(QWidget):
         grid.setHorizontalSpacing(7)
         grid.setVerticalSpacing(7)
         for i,(k,name,_,unit,lo,hi,base,step) in enumerate(rc.SPEC):
-            lock=QCheckBox(name)
+            lock=u.ui.Check(name)
             lock.setToolTip("Защитить · "+name)
             box=spin(lo,hi,step,base,unit)
             box.setAccessibleName(name)
@@ -250,7 +250,7 @@ class MixPanel(QWidget):
         u=self.ui
         self.select=compact(u.combo([]))
         self.select.currentIndexChanged.connect(self.selected)
-        self.blind=QCheckBox("Слепой тест")
+        self.blind=u.ui.Check("Слепой тест")
         self.blind.clicked.connect(self.shuffle)
         self.info=u.label("Сначала собери один или три мастера.","hint",True)
         c.addLayout(u.uirow(self.select,self.blind))

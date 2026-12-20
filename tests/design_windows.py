@@ -167,6 +167,9 @@ def exercise(home):
         assert not view.horizontalScrollBar().maximum()
         if i in (0,2,4):
             preview(win,"rack"+str(i),1080)
+    win.mix.tabs.setCurrentIndex(0)
+    studio.check_commands(win,key)
+    print("IWTEST Nova: navigation, local chat, undo, hints and confirmation passed")
     inspect(win,1920,1080)
     win.close()
     s.db.close()

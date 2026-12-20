@@ -59,7 +59,7 @@ def build():
         appfile = root / "studio.py"
         shutil.copyfile(src, appfile)
         for name in ("studio_logic.py", "nova_panel.py", "bandlink_core.py", "bandlink_panel.py", "studio_ui.py",
-                     "rack_core.py","mix_panel.py","fl_inventory.py","offline_voice.py"):
+                     "rack_core.py","mix_panel.py","fl_inventory.py","offline_voice.py","command_deck.py"):
             shutil.copyfile(src.with_name(name), root / name)
         def call(*args):
             try:
@@ -128,6 +128,7 @@ import bandlink_core as bl
 from bandlink_panel import BandPanel
 import studio_ui as ui
 from mix_panel import MixPanel
+from command_deck import CommandDeck
 
 STAGES = ["Идея","Аранжировка","Запись","Сведение","Мастеринг","Готов к релизу","На модерации","Выпущен"]
 CHANNELS = ["Задача","Релиз",*bl.CHANNELS]
@@ -632,6 +633,8 @@ class Studio(QMainWindow):
         self.rail.removeWidget(self.nav[10])
         self.rail.insertWidget(self.rail.indexOf(self.nav[2])+1,self.nav[10])
         self.player_ui(base)
+        self.deck=CommandDeck(self,sys.modules[__name__])
+        self.nova_panel.commands=self.deck.receive
         self.sync_logo()
         self.set_accent(self.theme)
         self.adapt()
@@ -1251,7 +1254,8 @@ class Studio(QMainWindow):
         self.player.playbackStateChanged.connect(self.player_state)
         self.player.errorOccurred.connect(lambda *a:self.status.setText("Ошибка аудио"))
         self.player_state(self.player.playbackState())
-        box.addLayout(uirow(self.title_btn,name,self.playbtn,self.stopbtn,self.seek,self.clock,self.volume_btn,self.vol))
+        self.nova_btn=button("Nova  F8",lambda:self.deck.open_deck(),"ghost","nova","Команды голосом и текстом")
+        box.addLayout(uirow(self.title_btn,name,self.playbtn,self.stopbtn,self.seek,self.clock,self.volume_btn,self.vol,self.nova_btn))
         base.addWidget(bar)
 
     def update_duration(self,duration):
@@ -2143,6 +2147,9 @@ class Studio(QMainWindow):
             self.mix.stop()
             self.status.setText("Останавливаю сведение…")
             return event.ignore()
+        if not self.deck.shutdown():
+            self.status.setText("Завершаю распознавание…")
+            return event.ignore()
         self.mix.save()
         if self.video and self.video.state()!=QProcess.ProcessState.NotRunning:
             warn(self,"Дождись завершения экспорта видео.")
@@ -2446,6 +2453,41 @@ def check_bandlink(win,k,folder):
     win.s.put("DELETE FROM track WHERE id=?",other)
 
 
+def check_commands(win,k):
+    d=win.deck
+    d.mode.setCurrentIndex(2)
+    win.goto(0)
+    for i,cmd in enumerate(("главная","проект","аудио","обложка","сниппет","план","фреш тюнс",
+                            "бенд линк","чат","настройки","сведение")):
+        d.receive("Нова, открой "+cmd)
+        require(win.stack.currentIndex()==i,"Переход · "+cmd+" "+d.log.toPlainText()[-160:])
+    before=win.mix.params["Vocal"]["gain"]
+    d.receive("вокал тише на два")
+    require(win.mix.params["Vocal"]["gain"]==before-2,"Изменение входа")
+    d.receive("отмени")
+    require(win.mix.params["Vocal"]["gain"]==before,"Отмена регулировки")
+    d.receive("открой обложку")
+    d.receive("отмени")
+    require(win.stack.currentIndex()==10,"Отмена перехода")
+    d.mode.setCurrentIndex(1)
+    d.receive("Открой аудио")
+    require(d.pending and win.stack.currentIndex()==10,"Ожидание подтверждения")
+    d.accept_btn.click()
+    require(win.stack.currentIndex()==2,"Подтверждение команды")
+    d.mode.setCurrentIndex(0)
+    d.receive("Открой сниппет")
+    require(win.stack.currentIndex()==2 and not d.pending,"Подсказка без выполнения")
+    d.mode.setCurrentIndex(2)
+    win.nova_panel.ask.setPlainText("/открой сведение")
+    win.nova_panel.submit()
+    require(win.stack.currentIndex()==10,"Команда без Ollama")
+    d.receive("нажми анализ")
+    require(d.pending is not None and win.mix.job is None,"Защита произвольных нажатий")
+    d.receive("Стоп")
+    require(not d.pending,"Стоп")
+    d.reject()
+
+
 def check_mix(win,folder,k):
     import rack_core as rc
     import numpy as np
@@ -2545,6 +2587,7 @@ def checks(app):
         result=subprocess.run(cmd,capture_output=True,timeout=100,creationflags=flags)
         require(result.returncode==0 and movie.exists() and movie.stat().st_size>1500,
                 "Экспорт MP4 "+result.stderr.decode(errors="replace")[-360:])
+        check_commands(win,k)
         check_mix(win,folder,k)
         for tid,name in ((None,"db.zip"),(k,"track.zip")):
             zip_path=folder/name

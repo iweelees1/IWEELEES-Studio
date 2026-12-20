@@ -6,6 +6,7 @@ on:
     paths:
       - 'studio-alpha/**'
       - 'tests/design_windows.py'
+      - 'tests/upgrade_windows.py'
       - '.github/workflows/design.yml'
 
 permissions:
@@ -22,6 +23,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          fetch-depth: 0
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: '3.12'
@@ -31,3 +33,5 @@ jobs:
           python -I -m pip install --only-binary=:all: -r studio-alpha/requirements.txt
       - name: Exercise desktop layouts with temporary projects
         run: python -I -X utf8 -u tests/design_windows.py --preview
+      - name: Skip intermediate versions with test databases from real releases
+        run: python -I -X utf8 -u tests/upgrade_windows.py

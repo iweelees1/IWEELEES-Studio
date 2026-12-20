@@ -121,6 +121,7 @@ def stylesheet(theme="Фиолетовый"):
 PATHS = {
     "home":"M3 4h7v6H3z M14 4h7v6h-7z M3 14h7v6H3z M14 14h7v6h-7z",
     "track":"M4 6h5m4 0h7M4 12h10m4 0h2M4 18h3m4 0h9M9 4v4h4V4zM14 10v4h4v-4zM7 16v4h4v-4z",
+    "mix":"M3 6h7m4 0h7M3 12h2m4 0h12M3 18h12m4 0h2M10 4h4v4h-4zM5 10h4v4H5zM15 16h4v4h-4z",
     "audio":"M3 10v4M7.5 6v12M12 3v18M16.5 8v8M21 10v4",
     "art":"M6 3h12q3 0 3 3v12q0 3-3 3H6q-3 0-3-3V6q0-3 3-3ZM4 17l5-5 3 3 4-5 5 6M8 8h.6",
     "video":"M5 4h14q2 0 2 2v12q0 2-2 2H5q-2 0-2-2V6q0-2 2-2ZM3 9h18M9 4L6 9M16 4l-3 5M10 12l4 2.5-4 2.5z",
@@ -147,7 +148,7 @@ PATHS = {
     "mute":"M3 9h4l5-5v16l-5-5H3zM16 10l5 5M16 15l5-5",
     "list":"M4 6h1m4 0h11M4 12h1m4 0h11M4 18h1m4 0h11",
 }
-NAV = ("home","track","audio","art","video","plan","stats","link","nova","gear","audio")
+NAV = ("home","track","audio","art","video","plan","stats","link","nova","gear","mix")
 
 
 def raster(svg, n):
