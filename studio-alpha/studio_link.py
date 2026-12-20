@@ -158,6 +158,10 @@ class Live:
         try:
             for n in range(3):
                 block=mmap.mmap(-1,32+4*self.SIZE,tagname="Local\\IWEELEES.060.Live."+str(n))
+                prev=struct.unpack_from("<I",block,0)[0]
+                if struct.unpack_from("<I",block,28)[0] and ((ct.windll.kernel32.GetTickCount()-prev)&0xffffffff)<1700:
+                    block.close()
+                    raise OSError("Nova Live уже включена в другом окне.")
                 self.pages.append(block)
                 block[:]=b"\0"*len(block)
                 struct.pack_into("<I",block,28,self.token)

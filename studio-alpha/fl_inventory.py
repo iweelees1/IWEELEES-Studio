@@ -79,7 +79,8 @@ def Execute(data):
 
 def OnMidiIn(event):
     global packet
-    if event.status!=191 or event.data1<110 or event.data1>116: return
+    control=event.status==191 or (event.status==176 and getattr(event,"midiChan",-1)==15)
+    if not control or event.data1<110 or event.data1>116: return
     event.handled=True
     offset=event.data1-110
     if offset==0: packet=[]

@@ -50,7 +50,10 @@ class LivePanel(QWidget):
         self.status=u.ui.ShortLabel("sub","Настрой связь с FL Studio или собери эффект для микшера.")
         self.stop_btn=u.button("Остановить",self.stop,"ghost","stop")
         self.stop_btn.setEnabled(False)
-        root.addLayout(u.uirow(self.status,self.stop_btn))
+        self.stop_btn.setMaximumWidth(156)
+        bar=u.uirow(self.status,self.stop_btn)
+        bar.setStretch(0,1)
+        root.addLayout(bar)
         for title,method in (("Проект",self.project_ui),("Nova Live",self.meter_ui),
                              ("MIDI",self.midi_ui),("Конструктор VST3",self.vst_ui)):
             page=QWidget()
@@ -104,8 +107,10 @@ class LivePanel(QWidget):
         self.location=u.ui.ShortLabel()
         self.auto=u.ui.Check("Проверять каждые 12 с")
         self.auto.toggled.connect(self.watch)
-        p.addLayout(u.uirow(self.title,u.button("Выбрать FLP",self.attach,"pill","folder"),
-                             u.button("Открыть в FL",self.open_fl,"pill","external")))
+        bar=u.uirow(self.title,u.button("Выбрать FLP",self.attach,"pill","folder"),
+                    u.button("Открыть в FL",self.open_fl,"pill","external"))
+        bar.setStretch(0,1)
+        p.addLayout(bar)
         p.addWidget(self.location)
         p.addLayout(u.uirow(u.button("Проверить",self.scan,"main","search"),
                              u.button("Папка экспортов",self.extra_dir,"","folder"),
@@ -139,6 +144,9 @@ class LivePanel(QWidget):
             self.tips.clear()
             self.output_ok=None
             self.names()
+            self.auto.blockSignals(True)
+            self.auto.setChecked(False)
+            self.auto.blockSignals(False)
             self.tid=tid
             self.path=None
         self.sync()
@@ -247,7 +255,9 @@ class LivePanel(QWidget):
             bar.setTextVisible(False)
             bar.setValue(0)
             read=u.ui.ShortLabel("sub","Ожидание сигнала")
-            p.addLayout(u.uirow(u.label(name+"    ","h2"),read))
+            meter=u.uirow(u.label(name+"    ","h2"),read)
+            meter.setStretch(1,1)
+            p.addLayout(meter)
             p.addWidget(bar)
             v.addWidget(card)
             self.meters.append((read,bar))
@@ -421,14 +431,16 @@ class LivePanel(QWidget):
     COLORS=(0xb28aff,0x65baff,0x6adde0,0xffb16f,0xf87bb4,0xbcc9fa)
     def vst_ui(self,v):
         u=self.u
-        group,p=u.panel(10,17)
+        group,p=u.panel(8,15)
         self.source=u.combo([*vst.FAMILY,"Мой вокал","Мой бит","Мой мастер"])
+        self.source.setMinimumWidth(146)
         self.source.currentIndexChanged.connect(self.source_changed)
         self.color=u.combo(["Аметист","Сапфир","Мята","Янтарь","Роза","Серебро"])
+        self.color.setMinimumWidth(128)
         self.color.currentIndexChanged.connect(self.swatch)
         self.name=u.edit("Например, Velvet")
         self.name.setMaxLength(40)
-        self.phrase=u.edit("Тёплый плотный вокал с эхом")
+        self.phrase=u.edit("Опиши звучание, например «тёплый вокал с эхом»")
         self.phrase.returnPressed.connect(self.add)
         self.tint=u.label("●")
         self.swatch(0)
@@ -439,7 +451,7 @@ class LivePanel(QWidget):
         p.addWidget(self.summary)
         p.addLayout(u.uirow(self.phrase,u.button("Добавить этап",self.add,"","plus")))
         v.addWidget(group)
-        line,c=u.panel()
+        line,c=u.panel(8,14)
         c.addLayout(u.uirow(u.label("Цепочка обработки","h2"),None,
                             u.button("Убрать этап",self.pop,"ghost"),u.button("Сбросить",self.reset,"ghost")))
         self.chain=[]
@@ -451,7 +463,7 @@ class LivePanel(QWidget):
         c.addLayout(u.uirow(u.button("Создать VST3",self.build_one,"main","save"),
                             u.button("Создать 6 фирменных эффектов",self.family,"pill","folder"),None))
         v.addWidget(line)
-        self.result=memo(105)
+        self.result=memo(78)
         self.result.setPlaceholderText("Каждый эффект пройдёт проверку на тестовом сигнале в отдельном процессе. Здесь появятся пик, время отклика и нагрузка.")
         v.addWidget(self.result,1)
         v.addWidget(u.label("Выбери доступную для записи папку VST3. Добавь её в Plugin Manager в FL Studio и запусти поиск. "
@@ -510,7 +522,10 @@ class LivePanel(QWidget):
             if self.stages and self.phrase.text().strip():
                 return self.tell("Нажми «Добавить этап» или очисти описание перед сборкой.")
             name=self.name.text().strip()
-            if not name: name=self.source.currentText() if not self.stages else "Custom"
+            if not name:
+                if self.stages or self.phrase.text().strip() or self.source.currentText() not in vst.FAMILY:
+                    return self.tell("Дай эффекту уникальное название, чтобы его можно было найти в FL Studio.")
+                name=self.source.currentText()
             design=(name,[row for _,row in stages],self.COLORS[self.color.currentIndex()])
             vst.compile_data(*design)
         except ValueError as e: return self.tell(str(e))

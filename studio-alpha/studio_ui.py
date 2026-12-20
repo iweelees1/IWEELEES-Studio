@@ -311,11 +311,36 @@ class PositionSlider(QSlider):
         self.setSliderDown(False)
 
 
+class SessionProgress(QFrame):
+    """Milestones of the selected release, independent of the current edit."""
+    def __init__(self):
+        super().__init__()
+        self.setObjectName("transparent")
+        self.setFixedHeight(7)
+        self.steps=(False,)*4
+
+    def set_steps(self,values):
+        self.steps=tuple(map(bool,values))
+        self.setAccessibleName(f"Заполнено {sum(self.steps)} из {len(self.steps)}")
+        self.update()
+
+    def paintEvent(self,event):
+        p=QPainter(self)
+        p.setRenderHint(QPainter.RenderHint.Antialiasing)
+        p.setPen(Qt.PenStyle.NoPen)
+        width=(self.width()-15)/4
+        for i,done in enumerate(self.steps):
+            p.setBrush(self.palette().highlight() if done else QColor("#393748"))
+            p.drawRoundedRect(QRectF(i*(width+5),1,width,5),2.5,2.5)
+        p.end()
+
+
 class IntroArt(QFrame):
     """Three music miniatures for the first session. Collapse on short screens."""
     def __init__(self,sym):
         super().__init__()
         self.sym=sym
+        self.setObjectName("transparent")
         self.setSizePolicy(QSizePolicy.Policy.Expanding,QSizePolicy.Policy.Ignored)
         self.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
 

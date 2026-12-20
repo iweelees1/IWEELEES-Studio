@@ -871,8 +871,12 @@ class Studio(QMainWindow):
         self.session_name=ui.ShortLabel("h2")
         side.addWidget(label("РАБОТА НАД ТРЕКОМ","kicker"))
         side.addWidget(self.session_name)
+        self.progress_line=ui.SessionProgress()
+        self.readiness=ui.ShortLabel()
+        side.addWidget(self.progress_line)
+        side.addWidget(self.readiness)
         self.steps=[]
-        for title,sym,page in (("Проект FL Studio","track",1),("Версии аудио","audio",2),
+        for title,sym,page in (("Проект FL Studio","live",11),("Версии аудио","audio",2),
                                ("Обложка","art",3),("Страница релиза","link",7)):
             jump=button(title,lambda n=page:self.open_selection(n),"pill",sym)
             self.steps.append((jump,title))
@@ -944,6 +948,7 @@ class Studio(QMainWindow):
             self.load_track(key)
         if page==2:
             self.only.setChecked(True)
+        if page==11: self.live.tabs.setCurrentIndex(0)
         self.goto(page)
 
     def selection_changed(self):
@@ -960,6 +965,9 @@ class Studio(QMainWindow):
             n=self.s.one("SELECT count(*) FROM audio WHERE tid=?",row["id"])[0]
             marks=[row["flp"],n,row["cover"],self.s.band.url(row["id"],"VK")]
             self.session_name.setText(row["title"])
+            self.progress_line.set_steps(marks)
+            done=sum(bool(x) for x in marks)
+            self.readiness.setText(f"Заполнено {done} из 4"+("   ·   "+row["pub"] if row["pub"] else ""))
             for (jump,title),value in zip(self.steps,marks):
                 jump.setText(title+("    "+str(n) if title=="Версии аудио" else ("    ✓" if value else "    +")))
                 jump.setToolTip(str(value or "Добавить")+"  ·  "+title)
@@ -967,6 +975,8 @@ class Studio(QMainWindow):
         else:
             self.main_info.setText("Создай проект или открой файл FL Studio.")
             self.session_name.setText("Проект не выбран")
+            self.progress_line.set_steps((False,)*4)
+            self.readiness.setText("")
             for jump,_ in self.steps: jump.hide()
         self.quick.setText(("Продолжить" if row["id"]==self.tid else "Открыть проект") if row else "Создать трек")
         self.listen_btn.setVisible(bool(row))
