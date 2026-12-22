@@ -1,0 +1,91 @@
+name: Publish verified Studio 0.6.0 installer
+on:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/publish-v0.6.0.yml'
+
+permissions:
+  actions: read
+  contents: write
+
+concurrency: publish-studio-0-6-0
+
+jobs:
+  publish:
+    if: github.repository == 'iweelees1/IWEELEES-Studio'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    env:
+      TAG: v0.6.0
+      SOURCE_SHA: '0e853550e211d8eeddbb2b62328c4e34c3c1c743'
+      ARCHIVE: IWEELEES-Studio-0.6.0-Windows-x64.zip
+      INSTALLER: IWEELEES_STUDIO_Setup.exe
+    steps:
+      - name: Retrieve the original artifact and check both digests
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          curl --fail --silent --show-error --location --retry 3 --proto '=https' \
+            -H "Authorization: Bearer $GH_TOKEN" \
+            "https://api.github.com/repos/$GITHUB_REPOSITORY/actions/artifacts/17372673673/zip" -o "$ARCHIVE"
+          printf '%s  %s\n' '466c4d64fdf7565763a996c6c8d068eb0e86e408b005e038908cba1d995d76eb' "$ARCHIVE" > SHA256SUMS.txt
+          sha256sum --check SHA256SUMS.txt
+          unzip -tq "$ARCHIVE"
+          unzip -p "$ARCHIVE" "$INSTALLER" > "$INSTALLER"
+          printf '%s  %s\n' 'd2b6d55d74fc227a0c397e5ed8926072a99f36a432967cd3a501ef903d009aef' "$INSTALLER" >> SHA256SUMS.txt
+          sha256sum --check SHA256SUMS.txt
+      - name: Publish the checked Windows installer and its original ZIP
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            echo "The release already exists. No assets were changed."
+            exit 0
+          fi
+          cat > notes.md <<'NOTES'
+          **[Скачать установщик для Windows x64](https://github.com/iweelees1/IWEELEES-Studio/releases/download/v0.6.0/IWEELEES_STUDIO_Setup.exe)** · [Скачать ZIP](https://github.com/iweelees1/IWEELEES-Studio/releases/download/v0.6.0/IWEELEES-Studio-0.6.0-Windows-x64.zip)
+
+          Перед обновлением выбери **Настройки → Резервная копия ZIP** и закрой студию. Запусти IWEELEES_STUDIO_Setup.exe и нажми **Обновить**. Проекты остаются в прежней папке данных. Установщик без цифровой подписи. Оба файла проверены по SHA-256.
+
+          ### Что нового
+
+          - **Пульт студии** заменяет «Главную». Выбери трек, чтобы увидеть его обложку, готовность материалов и ближайшую задачу. Важные проекты можно закрепить сверху.
+          - **FL Studio → Проект** сравнивает сохранённые FLP и ищет новые экспорты, пропавшие сэмплы и дубликаты файлов.
+          - **Конструктор VST3** собирает эффект из одной, двух или трёх ступеней обработки. Можно взять одну из шести основ или настройки из текущего сведения. Экспортируй эффект в папку VST3, затем запусти поиск плагинов в FL Studio.
+          - **Nova Live** показывает уровни подключённых эффектов. Для управления фейдерами и воспроизведением нужен отдельный MIDI-порт и скрипт из вкладки MIDI.
+
+          Описания звука разбираются локальным словарём. Совместимость с реальной FL Studio и MIDI-устройствами ещё не проверена. Первую пробу проводи на копии проекта.
+
+          [Инструкция и снимки программы](https://github.com/iweelees1/IWEELEES-Studio/blob/v0.6.0/docs/studio-0.6.0.md) · [Интерфейс, миграция данных и имитация MIDI](https://github.com/iweelees1/IWEELEES-Studio/actions/runs/50642839352) · [Валидатор VST3](https://github.com/iweelees1/IWEELEES-Studio/actions/runs/50641203548)
+
+          [Проверенная сборка для Windows](https://github.com/iweelees1/IWEELEES-Studio/actions/runs/50642839386)
+          NOTES
+          # Publish from the current commit only if every application source matches the tested build.
+          for commit in "$SOURCE_SHA" "$GITHUB_SHA"; do
+            source_tree="$(gh api "repos/$GITHUB_REPOSITORY/git/trees/$commit" --jq '.tree[] | select(.path == "studio-alpha") | .sha')"
+            test "$source_tree" = "96ab654954ed9d6c25d39e4f940fe44354cd6624"
+            source_tree="$(gh api "repos/$GITHUB_REPOSITORY/git/trees/$commit" --jq '.tree[] | select(.path == "engine") | .sha')"
+            test "$source_tree" = "3462a035b2b23ca95b88d605a76b6b1d39f2079e"
+            source_tree="$(gh api "repos/$GITHUB_REPOSITORY/git/trees/$commit" --jq '.tree[] | select(.path == "vst") | .sha')"
+            test "$source_tree" = "86a3083d2fe279bc886c7c9fc1e939417a2d52d9"
+          done
+          gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
+            --prerelease --title 'IWEELEES Studio 0.6.0 · Windows x64' --notes-file notes.md \
+            "$INSTALLER" "$ARCHIVE" SHA256SUMS.txt
+      - name: Verify both public downloads without credentials
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir verify
+          cd verify
+          for file in "$INSTALLER" "$ARCHIVE" SHA256SUMS.txt; do
+            curl -q --fail --silent --show-error --location --retry 5 --retry-all-errors --retry-delay 4 \
+              --proto '=https' "https://github.com/$GITHUB_REPOSITORY/releases/download/$TAG/$file" -o "$file"
+          done
+          cmp ../SHA256SUMS.txt SHA256SUMS.txt
+          sha256sum --check ../SHA256SUMS.txt
